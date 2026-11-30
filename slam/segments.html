@@ -44,6 +44,9 @@ body.ov{background:transparent;width:1920px;height:1080px;overflow:hidden;color:
 .nm{font-size:24px;line-height:26px;letter-spacing:-.05em;color:var(--text);text-transform:uppercase;display:block}
 .nm.dim{color:var(--dim)}
 .cell{display:flex;flex-direction:column}
+/* plain-English line for people who just clicked in */
+.why{font-size:18px;line-height:26px;letter-spacing:-.02em;color:var(--text);white-space:normal;max-width:574px;margin-top:-4px}
+.why:empty{display:none}
 .cell.r{align-items:flex-end}
 #flash{position:absolute;left:0;top:0;width:620px;box-sizing:border-box;background:var(--text);color:var(--void);
   display:flex;flex-direction:column;align-items:center;justify-content:center;gap:6px;padding:20px 0;
@@ -102,8 +105,9 @@ button:active{transform:translateY(1px)}
 <div id="ov" style="display:none">
 
   <div class="box" id="cNow">
-    <div class="hd"><span class="l">NOW</span><span class="r" id="oHourBox">24HR · HOUR <span id="oHour">01</span></span></div>
+    <div class="hd"><span class="l">WHAT'S HAPPENING</span><span class="r" id="oHourBox">24HR · HOUR <span id="oHour">01</span></span></div>
     <div class="md"><span class="big" id="oNow" data-fit="574" data-fs="40"></span></div>
+    <div class="why" id="oWhy"></div>
     <div class="ft" id="oNextRow">
       <div class="cell"><span class="lb">NEXT</span><span class="nm" id="oNext" data-fit="420" data-fs="24"></span></div>
       <div class="cell r"><span class="nm dim" id="oEta" style="font-size:18px"></span></div>
@@ -152,7 +156,7 @@ button:active{transform:translateY(1px)}
   </header>
 
   <div class="modes" id="modes">
-    <button data-m="now">NOW / NEXT</button>
+    <button data-m="now">WHAT'S HAPPENING</button>
     <button data-m="bdm">BLIND // DEAF // MUTE</button>
     <button data-m="swap">CHAIR SWAP</button>
     <button data-m="off">HIDE ALL</button>
@@ -161,9 +165,12 @@ button:active{transform:translateY(1px)}
   <div class="grid3">
     <!-- NOW / NEXT -->
     <div class="card" id="kNow">
-      <h2>NOW / NEXT</h2>
-      <div><label>NOW</label><input type="text" id="dNow" autocomplete="off" /></div>
+      <h2>WHAT'S HAPPENING</h2>
+      <div><label>WHAT'S HAPPENING</label><input type="text" id="dNow" autocomplete="off" placeholder="CHOPPING A SAMPLE" /></div>
+      <div><label>WHAT THAT MEANS (FOR PEOPLE WHO JUST CLICKED IN)</label><textarea id="dWhy" rows="2" placeholder="Cutting a song into pieces and rearranging them into a new beat"></textarea></div>
       <div class="chips" id="dPresets"></div>
+      <div class="row"><button id="dSavePreset">SAVE AS PRESET</button></div>
+      <div class="small">Tap a preset to put it on screen. Saved presets have a × to remove them.</div>
       <div><label>NEXT</label><input type="text" id="dNext" autocomplete="off" placeholder="leave empty to hide" /></div>
       <div><label>NEXT ETA</label><input type="text" id="dEta" autocomplete="off" placeholder="~ 40 MIN" /></div>
       <button class="pri" id="dShift">NEXT → NOW</button>
@@ -249,11 +256,33 @@ var IS_OVERLAY=(location.hash.replace("#","").toLowerCase()==="overlay");
 var q=new URLSearchParams(location.search);
 var channel=null, overlayUp=false;
 
-var PRESETS=["CHAIR SWAP","COOKING","GROCERY RUN","IRL SAMPLE RUN","PS5","XBOX","IPAD GAMES","BLIND // DEAF // MUTE","COOKING UP","CREW ASLEEP","JUST VIBING"];
+/* built-in presets: the name on screen + one plain line for someone who doesn't make music */
+var PRESETS=[
+  ["DIGGING FOR SAMPLES","Hunting through old songs for a piece to build a beat out of"],
+  ["CHOPPING A SAMPLE","Cutting a song into small pieces and rearranging them into something new"],
+  ["MAKING THE DRUMS","Programming the kick, snare and hi-hats, the part that makes your head nod"],
+  ["WRITING THE 808","The deep bass that hits with the kick drum"],
+  ["WRITING A MELODY","Building the main tune that gets stuck in your head"],
+  ["SOUND DESIGN","Shaping a sound from scratch until it hits right"],
+  ["ARRANGING","Turning an 8-bar loop into a full song: intro, drop, breakdown, outro"],
+  ["MIXING","Balancing every sound so nothing fights for space"],
+  ["BEAT BATTLE","Producers get one sample and one hour. Chat votes the winner"],
+  ["FEEDBACK ON YOUR BEATS","Chat sends beats in, G-REX gives honest notes live"],
+  ["PROJECT FIX","Viewers sent their unfinished projects. G-REX fixes them live"],
+  ["SCORE THE SCENE","G-REX makes new music for a movie clip, live, from scratch"],
+  ["BLIND // DEAF // MUTE","One can't see, one can't hear, one can't talk. They still have to make a beat"],
+  ["CHAIR SWAP","Whoever's on the computer switches every 10 minutes, no matter what"],
+  ["IRL SAMPLE RUN","Recording sounds out in the real world to turn into a beat later"],
+  ["COOKING","Real food this time. Back to the beat after we eat"],
+  ["GAMING","Taking a break from the beat to play games"],
+  ["CREW ASLEEP","Everybody's resting up. Hang out, the stream keeps going"],
+  ["JUST CHATTING","Hanging out and talking with chat"]
+];
 
 var DEFAULTS={
   mode:"now", backing:1,
-  now:{now:"WE'RE LIVE",next:"",eta:"",showHour:1,start:"2026-12-07T17:00"},
+  now:{now:"MAKING A BEAT",why:"G-REX is building a beat from scratch, live",next:"",eta:"",showHour:0,start:"2026-12-07T17:00"},
+  presets:[],
   bdm:{blind:"G-REX",mute:"NOOSE",deaf:"SULLY",round:1,rounds:3,len:25,pen:60,strikes:0,t:{running:0,remain:1500000}},
   swap:{order:["G-REX","NOOSE","SULLY"],idx:0,len:10,auto:1,t:{running:0,remain:600000}}
 };
@@ -262,6 +291,7 @@ function loadState(){
   try{
     var s=JSON.parse(localStorage.getItem("sg_state")||"null");
     if(s&&s.now&&s.bdm&&s.swap){
+      if(!s.presets) s.presets=[];
       var gone=Math.max(0,Date.now()-(s.at||Date.now()));
       [s.bdm.t,s.swap.t].forEach(function(t){ if(t&&t.running) t.remain=Math.max(0,(t.remain||0)-gone); delete t.end; });
       return s;
@@ -364,7 +394,7 @@ function fitAll(){
 function paintOverlay(){
   show("cNow",ST.mode==="now"); show("cBdm",ST.mode==="bdm"); show("cSwap",ST.mode==="swap");
   /* now / next */
-  txt("oNow",ST.now.now||"");
+  txt("oNow",ST.now.now||""); txt("oWhy",ST.now.why||"");
   var hasNext=!!(ST.now.next||"").trim();
   $("oNextRow").style.display=hasNext?"flex":"none";
   txt("oNext",ST.now.next||""); txt("oEta",ST.now.eta||"");
@@ -427,7 +457,7 @@ function paintDeck(){
   $("kNow").classList.toggle("live",ST.mode==="now");
   $("kBdm").classList.toggle("live",ST.mode==="bdm");
   $("kSwap").classList.toggle("live",ST.mode==="swap");
-  val("dNow",ST.now.now||""); val("dNext",ST.now.next||""); val("dEta",ST.now.eta||"");
+  val("dNow",ST.now.now||""); val("dWhy",ST.now.why||""); paintPresets(); val("dNext",ST.now.next||""); val("dEta",ST.now.eta||"");
   $("dShowHour").checked=!!ST.now.showHour; val("dStart",ST.now.start||"");
   var b=ST.bdm;
   val("dBlind",b.blind||""); val("dMute",b.mute||""); val("dDeaf",b.deaf||"");
@@ -476,19 +506,42 @@ function wireOvLink(){
   };
 }
 
+function allPresets(){ return PRESETS.concat(ST.presets||[]); }
+function whyFor(name){
+  var n=String(name||"").trim().toUpperCase(), hit="";
+  allPresets().forEach(function(p){ if(p[0].toUpperCase()===n) hit=p[1]; });
+  return hit;
+}
+var presetSig="";
+function paintPresets(){
+  var sig=JSON.stringify([ST.presets||[],ST.now.now]); if(sig===presetSig) return; presetSig=sig;
+  var pr=$("dPresets"); pr.innerHTML="";
+  var mine=(ST.presets||[]).map(function(p){return p[0];});
+  allPresets().forEach(function(p){
+    var saved=mine.indexOf(p[0])>-1&&PRESETS.every(function(d){return d[0]!==p[0];});
+    var b=document.createElement("button"); b.type="button"; b.textContent=p[0]; b.title=p[1];
+    if(p[0]===ST.now.now) b.style.borderColor="var(--acc)";
+    b.onclick=function(){ ST.now.now=p[0]; ST.now.why=p[1]; ST.mode="now"; push(); };
+    pr.appendChild(b);
+    if(saved){
+      var x=document.createElement("button"); x.type="button"; x.textContent="×"; x.title="remove this preset";
+      x.style.cssText="padding:9px 8px;margin-left:-6px;color:var(--hot)";
+      x.onclick=function(){ ST.presets=ST.presets.filter(function(q){return q[0]!==p[0];}); push(); };
+      pr.appendChild(x);
+    }
+  });
+}
 function bootDeck(){
   document.body.className="deck";
   $("deck").style.display="block";
   ST.bdm.t=unwire(ST.bdm.t); ST.swap.t=unwire(ST.swap.t);
   wireOvLink();
 
-  /* presets */
-  var pr=$("dPresets");
-  PRESETS.forEach(function(p){
-    var b=document.createElement("button"); b.type="button"; b.textContent=p;
-    b.onclick=function(){ ST.now.now=p; push(); };
-    pr.appendChild(b);
-  });
+  $("dSavePreset").onclick=function(){
+    var n=(ST.now.now||"").trim(); if(!n) return;
+    ST.presets=(ST.presets||[]).filter(function(x){ return x[0]!==n; });
+    ST.presets.push([n,(ST.now.why||"").trim()]); push();
+  };
 
   Array.prototype.forEach.call(document.querySelectorAll("#modes button"),function(b){
     b.onclick=function(){ ST.mode=b.dataset.m; push(); };
@@ -496,11 +549,12 @@ function bootDeck(){
 
   /* now / next */
   $("dNow").onchange=function(){ ST.now.now=this.value.trim(); push(); };
+  $("dWhy").onchange=function(){ ST.now.why=this.value.trim(); push(); };
   $("dNext").onchange=function(){ ST.now.next=this.value.trim(); push(); };
   $("dEta").onchange=function(){ ST.now.eta=this.value.trim(); push(); };
   $("dShift").onclick=function(){
     if(!(ST.now.next||"").trim()) return;
-    ST.now.now=ST.now.next; ST.now.next=""; ST.now.eta=""; push();
+    ST.now.now=ST.now.next; ST.now.why=whyFor(ST.now.next); ST.now.next=""; ST.now.eta=""; push();
   };
   $("dShowHour").onchange=function(){ ST.now.showHour=this.checked?1:0; push(); };
   $("dStart").onchange=function(){ ST.now.start=this.value; push(); };
