@@ -326,6 +326,13 @@ input:focus,textarea:focus,select.in:focus{outline:none;border-color:var(--elect
       </div>
       <button class="btn ghost" id="mSave">Save settings</button>
       <div class="hint">Reorder or kick people from the lineup with the buttons on their row. Roll back from the version list.</div>
+      <div class="sub" style="margin-top:20px">Pass it on for the current holder</div>
+      <div class="field"><label>Their link (Drive / Dropbox)</label><input type="text" id="mpLink" maxlength="600" placeholder="https://..."></div>
+      <div class="row">
+        <div class="field"><label>What they added</label><input type="text" id="mpNote" maxlength="280" placeholder="e.g. starting project from stream"></div>
+        <div class="field"><label>Credit as (optional)</label><input type="text" id="mpCredit" maxlength="60" placeholder="e.g. Raftyr + HGods"></div>
+      </div>
+      <button class="btn" id="mPass">Pass it on for them →</button>
       <div class="grid" style="margin-top:18px;margin-bottom:0">
         <button class="btn ghost" id="mDl">Open latest link</button>
       </div>
@@ -348,7 +355,7 @@ input:focus,textarea:focus,select.in:focus{outline:none;border-color:var(--elect
    through the "relay" function. No keys in this file: the publish workflow
    plugs the Supabase address + public key in from repo Secrets.
    ========================================================================== */
-const BUILD = 'relay-v6';
+const BUILD = 'relay-v6.1';
 const H = 3600e3;
 const SB_URL = "__SB_STREAM_URL__";
 const SB_KEY = "__SB_STREAM_KEY__";
@@ -572,6 +579,16 @@ $('mPause').onclick = () => act('relay_mod_pause', { p_pause: !S.settings.paused
 $('mSave').onclick = () => act('relay_mod_settings', { p_hours: parseInt($('mHours').value) || null, p_title: $('mTitle').value }, 'Saved.');
 $('mAdd').onclick = () => { const n = $('mAddName').value.trim(); if(!n) return; $('mAddName').value = ''; act('relay_mod_add', { p_login:n }, 'Added.'); };
 $('mClear').onclick = () => { const n = $('mAddName').value.trim().toLowerCase().replace('@',''); if(!n) return toast('Type their Twitch name in the box first.', 1); act('relay_mod_reset_skips', { p_login:n }, 'Skips cleared.'); };
+$('mPass').onclick = async function(){
+  if(!S.holder || !S.holder.login) return toast('Nobody is holding the track.', 1);
+  const link = $('mpLink').value.trim(), note = $('mpNote').value.trim();
+  if(!/^https:\/\//i.test(link)) return toast('Paste their Drive or Dropbox link.', 1);
+  if(note.length < 3) return toast('Say what they added.', 1);
+  if(!confirmInline(this)) return;
+  try{ const n = await rpc('relay_mod_pass', { p_link:link, p_note:note, p_credit:$('mpCredit').value }); $('mpLink').value = $('mpNote').value = $('mpCredit').value = ''; toast('Passed for '+nm(S.holder.login)+'. Pass '+pad(n)+' is in.'); }
+  catch(e){ toast(e.message, 1); }
+  await refresh();
+};
 $('mDl').onclick = async () => { try{ const r = await rpc('relay_get_link'); openLink(r.link); await refresh(); }catch(e){ toast(e.message, 1); } };
 
 function renderLog(){
