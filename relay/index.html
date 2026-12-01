@@ -289,7 +289,7 @@ input:focus,textarea:focus,select.in:focus{outline:none;border-color:var(--elect
 
   <div class="tab hide" id="t-rules">
     <ul class="rules">
-      <li><span>01</span><div>You get <b id="ruleHours">72 hours</b>. The clock starts the second the track lands on you. Run out and you get <b>skipped</b>: the track moves on without your changes.</div></li>
+      <li><span>01</span><div>When it lands on you, you've got <b>24 hours to download it</b>. Your <b id="ruleHours">72 hours</b> start the second you hit Download. Run out of either and you get <b>skipped</b>: the track moves on without your changes.</div></li>
       <li><span>02</span><div>One <b>+24h extension</b> per turn. Ask for it before your time's up, not after.</div></li>
       <li><span>03</span><div><b>Add, don't delete.</b> Mute someone's part if it's in your way. Never remove it.</div></li>
       <li><span>04</span><div>Upload a <b>Collect All and Save</b> project (zipped) plus an <b>MP3 bounce</b> of the full track as it stands.</div></li>
@@ -343,7 +343,7 @@ input:focus,textarea:focus,select.in:focus{outline:none;border-color:var(--elect
    through the "relay" function. No keys in this file: the publish workflow
    plugs the Supabase address + public key in from repo Secrets.
    ========================================================================== */
-const BUILD = 'relay-v4.1';
+const BUILD = 'relay-v5';
 const H = 3600e3;
 const SB_URL = "__SB_STREAM_URL__";
 const SB_KEY = "__SB_STREAM_KEY__";
@@ -413,12 +413,12 @@ function render(){
 function renderHold(){
   const b = $('holdBox'), h = S.holder;
   if(!h || !h.login){ b.innerHTML = `<div class="hold"><div class="empty">Nobody's holding the track. Next person to join gets it.</div></div>`; return; }
-  const mine = h.login === me, deck = S.lineup[0];
+  const mine = h.login === me, deck = S.lineup[0], waiting = !h.claimed_at;
   b.innerHTML = `
   <div class="hold ${mine?'mine':''}" id="holdCard">
     <div class="top">
       <div>
-        <div class="lbl">${mine ? '▶ It\'s on you' : '▶ Holding the track'}</div>
+        <div class="lbl">${waiting ? (mine ? '▶ It\'s on you — download to start your clock' : '▶ Up now — hasn\'t downloaded yet') : (mine ? '▶ It\'s on you' : '▶ Holding the track')}</div>
         <div class="name">${esc(nm(h.login))}</div>${twTag(h.login) ? `<div class="sub" style="margin-top:2px">${twTag(h.login)}</div>` : ''}
         <div class="sub">Got it ${ago(T(h.since))}${h.extended ? ' · +24h used' : ''}</div>
       </div>
@@ -434,7 +434,7 @@ function paintClock(){
   const h = S.holder, st = S.settings;
   const t = st.paused ? T(h.due) - T(st.paused_at) : T(h.due) - now();
   $('clk').textContent = fmtLeft(t);
-  $('clkS').textContent = st.paused ? 'paused' : (t <= 0 ? 'time\'s up — skipping' : 'left to pass it');
+  $('clkS').textContent = st.paused ? 'paused' : (t <= 0 ? 'time\'s up — skipping' : (h.claimed_at ? 'left to pass it' : 'left to download it'));
   $('clkBar').style.width = Math.max(0, Math.min(100, t/(T(h.due)-T(h.since))*100))+'%';
   $('holdCard').classList.toggle('late', t < 12*H && !st.paused);
 }
@@ -446,7 +446,8 @@ function renderMine(){
   if(!S.holder || S.holder.login !== me){ b.innerHTML = ''; mineSig = ''; return; }
   const last = [...S.versions].reverse().find(v => v.status === 'ok' && v.has_project);
   const next = S.lineup[0];
-  const sig = [S.holder.since, S.holder.extended, last && last.n, next, isMod()].join('|');
+  const sig = [S.holder.since, S.holder.claimed_at, S.holder.extended, last && last.n, next, isMod()].join('|');
+  const waiting = !S.holder.claimed_at;
   if(sig === mineSig && b.firstChild) return;   // don't wipe their files/notes on refresh
   mineSig = sig;
   b.innerHTML = `
@@ -454,7 +455,7 @@ function renderMine(){
     <h3>Your turn</h3>
     <div class="row" style="margin-bottom:14px">
       <button class="btn" id="dlBtn" ${last?'':'disabled'}>${last ? '↓ Download pass '+pad(last.n)+(last.size?' · '+gb(last.size):'') : 'No project yet — you start it'}</button>
-      <button class="btn ghost" id="extBtn" ${S.holder.extended?'disabled':''}>${S.holder.extended ? 'Extension used' : 'Need +24h'}</button>
+      <button class="btn ghost" id="extBtn" ${S.holder.extended||waiting?'disabled':''}>${waiting ? '+24h (after you download)' : S.holder.extended ? 'Extension used' : 'Need +24h'}</button>
     </div>
     <div class="row">
       <label class="drop" id="dropProj"><input type="file" id="fProj" accept=".zip"><span class="dt">Project (.zip of Collect All and Save) <span style="color:var(--electric)">*</span></span></label>
@@ -476,7 +477,12 @@ function renderMine(){
 }
 
 async function download(n){
-  try{ const r = await fn(n != null ? { action:'download', n } : { action:'download' }); const a = document.createElement('a'); a.href = r.url; a.rel = 'noopener'; document.body.appendChild(a); a.click(); a.remove(); toast('Download started.'); }
+  try{
+    const r = await fn(n != null ? { action:'download', n } : { action:'download' });
+    const a = document.createElement('a'); a.href = r.url; a.rel = 'noopener'; document.body.appendChild(a); a.click(); a.remove();
+    if(n == null && S.holder && S.holder.login === me && !S.holder.claimed_at){ await rpc('relay_claim'); toast('Download started. Your '+S.settings.hours+'h clock is running.'); await refresh(); }
+    else toast('Download started.');
+  }
   catch(e){ toast(e.message, 1); }
 }
 
@@ -555,7 +561,7 @@ function renderLineup(){
   $('lineCt').textContent = S.lineup.length ? S.lineup.length+' waiting' : '';
   const mod = isMod();
   if(!S.lineup.length){ $('lineup').innerHTML = `<div class="strip"><div class="body" style="color:var(--dim);font-size:12px">Nobody's waiting. Join below.</div></div>`; return; }
-  let eta = (S.holder && S.holder.login) ? T(S.holder.due) : now();
+  let eta = (S.holder && S.holder.login) ? T(S.holder.due) + (S.holder.claimed_at ? 0 : S.settings.hours*H) : now();
   $('lineup').innerHTML = S.lineup.map((id, i) => {
     const p = P(id) || {};
     const row = `<div class="strip ${i===0?'deck':''} ${id===me?'you':''}">
