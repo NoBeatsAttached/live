@@ -297,7 +297,8 @@ input:focus,textarea:focus,select.in:focus{outline:none;border-color:var(--elect
       <li><span>01</span><div>When it lands on you, you've got <b>24 hours to download it</b>. Your <b id="ruleHours">72 hours</b> start the second you hit Download. Run out of either and you get <b>skipped</b>: the track moves on without your changes.</div></li>
       <li><span>02</span><div>One <b>+24h extension</b> per turn. Ask for it before your time's up, not after.</div></li>
       <li><span>03</span><div><b>Add, don't delete.</b> Mute someone's part if it's in your way. Never remove it.</div></li>
-      <li><span>04</span><div>Upload a <b>Collect All and Save</b> project (zipped) plus an <b>MP3 bounce</b> of the full track as it stands.</div></li>
+      <li><span>04</span><div>Put a <b>Collect All and Save</b> project (zipped) plus an <b>MP3 bounce</b> of the full track in <b>one Google Drive or Dropbox folder</b>. Share it as <b>"anyone with the link"</b> and paste the link.</div></li>
+      <li><span>!!</span><div><b>Don't delete your folder</b> until the song is finished. If your link dies, nobody can go back to your version.</div></li>
       <li><span>05</span><div><b>Freeze or resample anything third-party.</b> The next person might not own your plugins.</div></li>
       <li><span>06</span><div>Leave a note saying what you added. That's your credit.</div></li>
       <li><span>07</span><div>Two skips and you're out of the lineup.</div></li>
@@ -326,8 +327,7 @@ input:focus,textarea:focus,select.in:focus{outline:none;border-color:var(--elect
       <button class="btn ghost" id="mSave">Save settings</button>
       <div class="hint">Reorder or kick people from the lineup with the buttons on their row. Roll back from the version list.</div>
       <div class="grid" style="margin-top:18px;margin-bottom:0">
-        <button class="btn ghost" id="mDl">↓ Download latest project</button>
-        <button class="btn ghost" id="mCors">Connect storage (one-time)</button>
+        <button class="btn ghost" id="mDl">Open latest link</button>
       </div>
       <div class="modout" id="mOut"></div>
     </div>
@@ -348,7 +348,7 @@ input:focus,textarea:focus,select.in:focus{outline:none;border-color:var(--elect
    through the "relay" function. No keys in this file: the publish workflow
    plugs the Supabase address + public key in from repo Secrets.
    ========================================================================== */
-const BUILD = 'relay-v5.1';
+const BUILD = 'relay-v6';
 const H = 3600e3;
 const SB_URL = "__SB_STREAM_URL__";
 const SB_KEY = "__SB_STREAM_KEY__";
@@ -376,11 +376,6 @@ function confirmInline(btn){ if(btn.dataset.armed) return true; btn.dataset.arme
 
 /* ---------- server calls ---------- */
 async function rpc(name, args){ const { data, error } = await sb.rpc(name, args || {}); if(error) throw new Error(error.message); return data; }
-async function fn(body){
-  const { data, error } = await sb.functions.invoke('relay', { body });
-  if(error){ let m = error.message; try{ const j = await error.context.json(); m = j.error || m; }catch(_){} throw new Error(m); }
-  return data;
-}
 async function act(name, args, okMsg){ try{ await rpc(name, args); if(okMsg) toast(okMsg); }catch(e){ toast(e.message, 1); } await refresh(); }
 
 async function refresh(){
@@ -445,7 +440,7 @@ function paintClock(){
 }
 
 /* ---------- your turn: download / extend / upload + pass ---------- */
-let upFile = null, upAudio = null, mineSig = '';
+let mineSig = '';
 function renderMine(){
   const b = $('myBox');
   if(!S.holder || S.holder.login !== me){ b.innerHTML = ''; mineSig = ''; return; }
@@ -459,106 +454,39 @@ function renderMine(){
   <div class="mybox">
     <h3>Your turn</h3>
     <div class="row" style="margin-bottom:14px">
-      <button class="btn" id="dlBtn" ${last?'':'disabled'}>${last ? '↓ Download pass '+pad(last.n)+(last.size?' · '+gb(last.size):'') : 'No project yet — you start it'}</button>
-      <button class="btn ghost" id="extBtn" ${S.holder.extended||waiting?'disabled':''}>${waiting ? '+24h (after you download)' : S.holder.extended ? 'Extension used' : 'Need +24h'}</button>
+      <button class="btn" id="dlBtn" ${last?'':'disabled'}>${last ? '↓ Get pass '+pad(last.n)+(waiting?' · starts your clock':'') : 'No project yet — you start it'}</button>
+      <button class="btn ghost" id="extBtn" ${S.holder.extended||waiting?'disabled':''}>${waiting ? '+24h (after you grab it)' : S.holder.extended ? 'Extension used' : 'Need +24h'}</button>
     </div>
-    <div class="row">
-      <label class="drop" id="dropProj"><input type="file" id="fProj" accept=".zip"><span class="dt">Project (.zip of Collect All and Save) <span style="color:var(--electric)">*</span></span></label>
-      <label class="drop" id="dropAud"><input type="file" id="fAud" accept=".mp3,.wav,.m4a,audio/*"><span class="dt">MP3 bounce of the full track <span style="color:var(--electric)">*</span></span></label>
-    </div>
-    <div class="field" style="margin-top:12px"><label>What did you add? <span class="req">*</span></label>
+    <div class="field"><label>Link to your folder (Google Drive or Dropbox) <span class="req">*</span></label>
+      <input type="text" id="fLink" maxlength="600" placeholder="https://drive.google.com/... or https://www.dropbox.com/..."></div>
+    <div class="field"><label>What did you add? <span class="req">*</span></label>
       <textarea id="fNote" maxlength="280" placeholder="e.g. bassline + a vocal chop in the hook"></textarea></div>
     ${isMod() ? `<div class="field"><label>Credit this pass as (mods only, optional)</label><input type="text" id="fCredit" maxlength="60" placeholder="e.g. Raftyr + HGods (started on stream)"></div>` : ''}
     <button class="btn" id="passBtn">Pass it on →</button>
-    <div class="prog" id="prog"><div class="pb"><i id="progBar"></i></div><div class="pt" id="progTxt"></div></div>
-    <div class="hint">Passing hands it straight to <b>${next ? esc(nm(next)) : 'the next person who joins'}</b>. You can't take it back. Big projects take a while to upload: <b>keep this tab open</b> until it says done.</div>
+    <div class="hint">The folder needs your <b>zip</b> and your <b>MP3 bounce</b>, shared as <b>"anyone with the link"</b>. Passing hands it straight to <b>${next ? esc(nm(next)) : 'the next person who joins'}</b>. You can't take it back.</div>
   </div>`;
-  upFile = null; upAudio = null;
-  $('fProj').onchange = e => { upFile = e.target.files[0] || null; const d = $('dropProj'); d.classList.toggle('has', !!upFile); if(upFile) d.querySelector('.dt').textContent = '✓ '+upFile.name+' · '+gb(upFile.size); };
-  $('fAud').onchange = e => { upAudio = e.target.files[0] || null; const d = $('dropAud'); d.classList.toggle('has', !!upAudio); if(upAudio) d.querySelector('.dt').textContent = '✓ '+upAudio.name+' · '+gb(upAudio.size); };
-  $('dlBtn').onclick = () => download();
+  $('dlBtn').onclick = () => getLink();
   $('extBtn').onclick = () => act('relay_extend', null, '+24h added.');
   $('passBtn').onclick = pass;
 }
 
-async function download(n){
+function openLink(url){ const w = window.open(url, '_blank', 'noopener'); if(!w) location.href = url; }
+async function getLink(){
   try{
-    const r = await fn(n != null ? { action:'download', n } : { action:'download' });
-    const a = document.createElement('a'); a.href = r.url; a.rel = 'noopener'; document.body.appendChild(a); a.click(); a.remove();
-    if(n == null && S.holder && S.holder.login === me && !S.holder.claimed_at){ await rpc('relay_claim'); toast('Download started. Your '+S.settings.hours+'h clock is running.'); await refresh(); }
-    else toast('Download started.');
-  }
-  catch(e){ toast(e.message, 1); }
-}
-
-function progress(txt, frac){ $('prog').classList.add('on'); $('progTxt').innerHTML = txt; if(frac != null) $('progBar').style.width = (frac*100).toFixed(1)+'%'; }
-
-function putBlob(url, blob, onProg){
-  return new Promise((res, rej) => {
-    const x = new XMLHttpRequest();
-    x.open('PUT', url);
-    x.upload.onprogress = e => onProg && onProg(e.loaded);
-    x.onload = () => (x.status >= 200 && x.status < 300) ? res() : rej(new Error('Storage said '+x.status));
-    x.onerror = () => rej(new Error('Connection dropped'));
-    x.send(blob);
-  });
-}
-async function putRetry(url, blob, onProg){
-  for(let i = 1; ; i++){
-    try{ return await putBlob(url, blob, onProg); }
-    catch(e){ if(i >= 4) throw e; onProg && onProg(0); await new Promise(r => setTimeout(r, 2000*i)); }
-  }
-}
-
-async function uploadProject(file){
-  const s = await fn({ action:'start_upload', kind:'project', size:file.size, name:file.name });
-  const n = s.urls.length, done = new Array(n).fill(0);
-  const tick = () => { const sent = done.reduce((a,b)=>a+b, 0); progress(`Uploading project <b>${Math.floor(sent/file.size*100)}%</b> · ${gb(sent)} of ${gb(file.size)} · keep this tab open`, sent/file.size*0.95); };
-  let next = 0;
-  async function worker(){
-    while(next < n){
-      const i = next++;
-      const blob = file.slice(i*s.partSize, Math.min(file.size, (i+1)*s.partSize));
-      await putRetry(s.urls[i], blob, b => { done[i] = b; tick(); });
-      done[i] = blob.size; tick();
-    }
-  }
-  try{ await Promise.all([worker(), worker(), worker()]); }
-  catch(e){ fn({ action:'abort_upload', key:s.key, uploadId:s.uploadId }).catch(()=>{}); throw e; }
-  progress('Putting the pieces together…', 0.96);
-  await fn({ action:'complete_upload', key:s.key, uploadId:s.uploadId, parts:n });
-  return s.key;
-}
-async function uploadAudio(file){
-  const s = await fn({ action:'start_upload', kind:'audio', size:file.size, name:file.name });
-  await putRetry(s.url, file, b => progress(`Uploading MP3 <b>${Math.floor(b/file.size*100)}%</b>`, 0.96 + 0.03*b/file.size));
-  return s.key;
-}
-
-async function pass(){
-  const note = $('fNote').value.trim();
-  if(!upFile) return toast('Add your project zip first.', 1);
-  if(!/\.zip$/i.test(upFile.name)) return toast('Project has to be a .zip.', 1);
-  if(!upAudio) return toast('Add the MP3 bounce too.', 1);
-  if(note.length < 3) return toast('Say what you added.', 1);
-  busy = true;
-  const btn = $('passBtn'); btn.disabled = true; btn.textContent = 'Uploading…';
-  window.onbeforeunload = () => 'Upload in progress';
-  try{
-    const pk = await uploadProject(upFile);
-    const ak = await uploadAudio(upAudio);
-    progress('Passing it on…', 0.99);
-    const r = await fn({ action:'pass', project_key:pk, audio_key:ak, note, credit: $('fCredit') ? $('fCredit').value : '' });
-    progress('<b>Done.</b> Pass '+pad(r.n)+' is in.', 1);
-    toast('Passed. Nice.');
-    busy = false; window.onbeforeunload = null;
+    const wasWaiting = S.holder && S.holder.login === me && !S.holder.claimed_at;
+    const r = await rpc('relay_get_link');
+    openLink(r.link);
+    toast(wasWaiting ? 'Opened pass '+pad(r.n)+'. Your '+S.settings.hours+'h clock is running.' : 'Opened pass '+pad(r.n)+'.');
     await refresh();
-  }catch(e){
-    busy = false; window.onbeforeunload = null;
-    btn.disabled = false; btn.textContent = 'Try again →';
-    progress('<span style="color:var(--hot)">Upload failed: '+esc(e.message)+'</span>', null);
-    toast(e.message, 1);
-  }
+  }catch(e){ toast(e.message, 1); }
+}
+async function pass(){
+  const link = $('fLink').value.trim(), note = $('fNote').value.trim();
+  if(!/^https:\/\//i.test(link)) return toast('Paste your Google Drive or Dropbox link.', 1);
+  if(note.length < 3) return toast('Say what you added.', 1);
+  const btn = $('passBtn'); btn.disabled = true; btn.textContent = 'Passing…';
+  try{ const n = await rpc('relay_pass', { p_link:link, p_note:note, p_credit: $('fCredit') ? $('fCredit').value : null }); toast('Passed. Pass '+pad(n)+' is in.'); mineSig=''; await refresh(); }
+  catch(e){ btn.disabled = false; btn.textContent = 'Pass it on →'; toast(e.message, 1); }
 }
 
 /* ---------- lineup ---------- */
@@ -604,8 +532,6 @@ function renderJoin(){
 }
 
 /* ---------- versions ---------- */
-const au = new Audio(); let playing = null;
-au.onended = () => { playing = null; renderHistory(); };
 function renderHistory(){
   const vs = [...S.versions].reverse(), mod = isMod();
   const latestOk = vs.find(v => v.status === 'ok');
@@ -621,18 +547,12 @@ function renderHistory(){
         <div class="when">${stamp(T(v.at))}</div>
       </div>
       <div class="play">
-        ${skip ? '' : `<button class="pbtn ${playing===v.n?'on':''}" data-p="${v.n}" ${v.has_audio?'':'disabled'} title="${me?'Play':'Log in to listen'}">${playing===v.n?'■':'▶'}</button>`}
+        ${mod && !skip && v.has_project ? `<button class="btn sm ghost" data-open="${v.n}">Open</button>` : ''}
         ${mod && v.status==='ok' && v!==latestOk && v.has_project ? `<button class="btn sm ghost" data-rb="${v.n}">Roll back here</button>` : ''}
       </div>
     </div>`;
   }).join('');
-  $('history').querySelectorAll('[data-p]').forEach(b => b.onclick = async () => {
-    const n = +b.dataset.p;
-    if(playing === n){ au.pause(); playing = null; return renderHistory(); }
-    if(!me) return toast('Log in with Twitch to listen.', 1);
-    try{ const r = await fn({ action:'preview', n }); au.src = r.url; await au.play(); playing = n; renderHistory(); }
-    catch(e){ toast(e.message, 1); }
-  });
+  $('history').querySelectorAll('[data-open]').forEach(b => b.onclick = async () => { try{ openLink(await rpc('relay_mod_link', { p_n:+b.dataset.open })); }catch(e){ toast(e.message, 1); } });
   $('history').querySelectorAll('[data-rb]').forEach(b => b.onclick = () => { if(!confirmInline(b)) return; act('relay_mod_rollback', { p_n:+b.dataset.rb }, 'Rolled back.'); });
 }
 
@@ -652,12 +572,7 @@ $('mPause').onclick = () => act('relay_mod_pause', { p_pause: !S.settings.paused
 $('mSave').onclick = () => act('relay_mod_settings', { p_hours: parseInt($('mHours').value) || null, p_title: $('mTitle').value }, 'Saved.');
 $('mAdd').onclick = () => { const n = $('mAddName').value.trim(); if(!n) return; $('mAddName').value = ''; act('relay_mod_add', { p_login:n }, 'Added.'); };
 $('mClear').onclick = () => { const n = $('mAddName').value.trim().toLowerCase().replace('@',''); if(!n) return toast('Type their Twitch name in the box first.', 1); act('relay_mod_reset_skips', { p_login:n }, 'Skips cleared.'); };
-$('mDl').onclick = () => download();
-$('mCors').onclick = async () => {
-  $('mOut').textContent = 'Connecting…';
-  try{ await fn({ action:'setup_cors' }); $('mOut').textContent = '✓ Storage connected. Uploads from this site are allowed now.'; }
-  catch(e){ $('mOut').textContent = '✕ '+e.message; }
-};
+$('mDl').onclick = async () => { try{ const r = await rpc('relay_get_link'); openLink(r.link); await refresh(); }catch(e){ toast(e.message, 1); } };
 
 function renderLog(){
   $('log').innerHTML = S.log.slice(0, 60).map(l => `<div><time>${stamp(T(l.at))}</time><span class="${l.kind}">${esc(l.msg)}</span></div>`).join('') || '<div>Nothing yet.</div>';
@@ -681,7 +596,7 @@ $('buildTag').textContent = BUILD;
 let curTab = 'relay';
 function showTab(t){ curTab = t; document.querySelectorAll('.tab').forEach(x => x.classList.toggle('hide', x.id !== 't-'+t)); document.querySelectorAll('#tabs button').forEach(b => b.classList.toggle('on', b.dataset.t === t)); }
 document.querySelectorAll('#tabs button').forEach(b => b.onclick = () => showTab(b.dataset.t));
-$('updBtn').onclick = () => { if(busy) return toast('Wait for your upload to finish.', 1); const u = new URL(location.href); u.searchParams.set('v', Date.now()); location.replace(u); };
+$('updBtn').onclick = () => { const u = new URL(location.href); u.searchParams.set('v', Date.now()); location.replace(u); };
 
 /* ---------- start ---------- */
 (async function boot(){
