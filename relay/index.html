@@ -343,7 +343,7 @@ input:focus,textarea:focus,select.in:focus{outline:none;border-color:var(--elect
    through the "relay" function. No keys in this file: the publish workflow
    plugs the Supabase address + public key in from repo Secrets.
    ========================================================================== */
-const BUILD = 'relay-v4';
+const BUILD = 'relay-v4.1';
 const H = 3600e3;
 const SB_URL = "__SB_STREAM_URL__";
 const SB_KEY = "__SB_STREAM_KEY__";
@@ -470,7 +470,7 @@ function renderMine(){
   upFile = null; upAudio = null;
   $('fProj').onchange = e => { upFile = e.target.files[0] || null; const d = $('dropProj'); d.classList.toggle('has', !!upFile); if(upFile) d.querySelector('.dt').textContent = '✓ '+upFile.name+' · '+gb(upFile.size); };
   $('fAud').onchange = e => { upAudio = e.target.files[0] || null; const d = $('dropAud'); d.classList.toggle('has', !!upAudio); if(upAudio) d.querySelector('.dt').textContent = '✓ '+upAudio.name+' · '+gb(upAudio.size); };
-  $('dlBtn').onclick = download;
+  $('dlBtn').onclick = () => download();
   $('extBtn').onclick = () => act('relay_extend', null, '+24h added.');
   $('passBtn').onclick = pass;
 }
