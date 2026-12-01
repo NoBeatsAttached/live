@@ -1,0 +1,620 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<meta name="theme-color" content="#050506" />
+<title>PR0CESS_LIVE // THE RELAY</title>
+<link rel="preconnect" href="https://fonts.googleapis.com" />
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+<link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@300;400;500;700;800&display=swap" rel="stylesheet" />
+<style>
+@font-face{
+  font-family:'Code';
+  src:url(data:font/woff2;base64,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) format('woff2');
+  font-display:swap;
+}
+/* PR0CESS_LIVE // THE RELAY — community mega-collab handoff */
+:root{
+  --void:#050506; --panel:#0B0C0F; --panel-2:#121419;
+  --line:#212429; --line2:#2E3238;
+  --text:#EDEDEB; --dim:#B4B9BF; --dimmer:#676C74;
+  --electric:#3A93D6; --electric-soft:#0C1E2E;
+  --hot:#D8455F; --hot-soft:#241016;
+}
+*{box-sizing:border-box;margin:0;padding:0}
+html,body{min-height:100%;overflow-x:hidden}
+body{background:var(--void);color:var(--text);
+  font-family:'JetBrains Mono',ui-monospace,monospace;font-size:14px;line-height:1.5;
+  -webkit-font-smoothing:antialiased;letter-spacing:.01em}
+body::after{content:"";position:fixed;inset:0;pointer-events:none;z-index:9999;
+  background:repeating-linear-gradient(0deg,transparent 0 2px,rgba(0,0,0,.14) 2px 3px)}
+a{color:inherit}
+button{font-family:inherit;cursor:pointer;border:none;background:none;color:inherit}
+input,textarea,select{font-family:inherit}
+.wrap{max-width:820px;margin:0 auto;padding:24px 18px 90px}
+
+/* masthead */
+.mast{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;
+  padding-bottom:14px;margin-bottom:22px;border-bottom:2px solid var(--line)}
+.brand,.logo,.wordmark{font-family:'Code','JetBrains Mono',monospace;font-size:16px;
+  letter-spacing:.2em;color:#fff;text-transform:uppercase;white-space:nowrap}
+.brand .z{color:var(--electric)} .brand .dv{color:var(--electric)}
+.mastr{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+.pill{font-size:10.5px;letter-spacing:.16em;text-transform:uppercase;padding:5px 10px;
+  border:1px solid var(--line);border-radius:2px;white-space:nowrap;color:var(--dim)}
+.pill.live{color:var(--electric);border-color:#14506b}
+.pill.live::before{content:"● "}
+.pill.paused{color:var(--hot);border-color:#5a1428}
+.pill.paused::before{content:"■ "}
+.pill.btnish{cursor:pointer}
+.pill.btnish:hover{color:var(--text);border-color:var(--dim)}
+
+/* demo bar */
+.demo{background:var(--panel);border:1px dashed var(--line2);border-radius:3px;padding:10px 12px;
+  margin-bottom:22px;display:flex;gap:10px;align-items:center;flex-wrap:wrap;font-size:11px;color:var(--dim)}
+.demo b{color:var(--text);font-weight:700;letter-spacing:.14em;text-transform:uppercase;font-size:10.5px}
+.demo select{background:var(--panel-2);border:1px solid var(--line);color:var(--text);padding:6px 8px;border-radius:2px;font-size:12px}
+.demo .sp{flex:1}
+.demo button{font-size:10px;letter-spacing:.12em;text-transform:uppercase;padding:6px 9px;
+  border:1px solid var(--line);border-radius:2px;color:var(--dim)}
+.demo button:hover{color:var(--text);border-color:var(--dim)}
+
+/* track header */
+.track{margin-bottom:22px}
+.track .k{font-size:10.5px;letter-spacing:.24em;text-transform:uppercase;color:var(--dim)}
+.track h1{font-family:'Code','JetBrains Mono',monospace;font-weight:400;font-size:clamp(26px,6vw,46px);
+  letter-spacing:.08em;line-height:1.1;margin:6px 0 10px;text-transform:uppercase;word-break:break-word}
+.stats{display:flex;gap:0;border:1px solid var(--line);border-radius:3px;overflow:hidden}
+.stats div{flex:1;padding:10px 12px;border-right:1px solid var(--line);background:var(--panel)}
+.stats div:last-child{border-right:none}
+.stats b{display:block;font-family:'Code','JetBrains Mono',monospace;font-weight:400;font-size:22px;color:#fff;letter-spacing:.06em}
+.stats span{font-size:10px;letter-spacing:.18em;text-transform:uppercase;color:var(--dim)}
+
+/* now holding */
+.hold{border:1px solid var(--line);border-radius:3px;background:var(--panel);margin-bottom:8px;overflow:hidden}
+.hold.mine{border-color:var(--electric);box-shadow:0 0 22px rgba(58,147,214,.15)}
+.hold.late{border-color:var(--hot);box-shadow:0 0 22px rgba(216,69,95,.15)}
+.hold .top{display:flex;justify-content:space-between;align-items:flex-start;gap:16px;padding:18px 18px 14px;flex-wrap:wrap}
+.hold .lbl{font-size:10.5px;letter-spacing:.24em;text-transform:uppercase;color:var(--electric)}
+.hold.late .lbl{color:var(--hot)}
+.hold .name{font-family:'Code','JetBrains Mono',monospace;font-size:clamp(24px,5vw,36px);letter-spacing:.08em;
+  text-transform:uppercase;color:#fff;margin-top:4px;word-break:break-word}
+.hold .sub{font-size:11.5px;color:var(--dim);margin-top:4px}
+.clock{text-align:right}
+.clock .t{font-family:'Code','JetBrains Mono',monospace;font-size:clamp(28px,6vw,44px);letter-spacing:.06em;color:#fff;
+  font-variant-numeric:tabular-nums;line-height:1}
+.hold.late .clock .t{color:var(--hot)}
+.clock .s{font-size:10px;letter-spacing:.18em;text-transform:uppercase;color:var(--dim);margin-top:6px}
+.bar{height:4px;background:var(--line)}
+.bar i{display:block;height:100%;background:var(--electric);transition:width 1s linear}
+.hold.late .bar i{background:var(--hot)}
+.hold .ondeck{display:flex;justify-content:space-between;gap:10px;padding:10px 18px;font-size:11px;
+  color:var(--dim);border-top:1px solid var(--line);background:var(--panel-2);flex-wrap:wrap}
+.hold .ondeck b{color:var(--text);font-weight:700}
+.empty{padding:26px 18px;text-align:center;color:var(--dim);font-size:12.5px}
+
+/* holder actions */
+.mybox{border:1px solid var(--electric);border-radius:3px;background:var(--electric-soft);padding:16px;margin-bottom:8px}
+.mybox h3{font-size:11px;letter-spacing:.22em;text-transform:uppercase;color:var(--electric);margin-bottom:12px;font-weight:700}
+.row{display:flex;gap:8px;flex-wrap:wrap}
+.row > *{flex:1 1 200px}
+.field{margin-bottom:12px}
+.field label{display:block;font-size:10.5px;letter-spacing:.16em;text-transform:uppercase;color:var(--dim);margin-bottom:6px}
+.field label .req{color:var(--electric)}
+input[type=text],input[type=number],textarea,select.in{width:100%;background:var(--panel);border:1px solid var(--line);
+  border-radius:2px;color:var(--text);padding:10px 12px;font-size:13px}
+textarea{resize:vertical;min-height:62px;line-height:1.55}
+input::placeholder,textarea::placeholder{color:var(--dimmer)}
+input:focus,textarea:focus,select.in:focus{outline:none;border-color:var(--electric);box-shadow:0 0 0 1px var(--electric)}
+.drop{display:block;border:1px dashed var(--line2);border-radius:2px;padding:14px 12px;background:var(--panel);
+  font-size:12px;color:var(--dim);cursor:pointer;text-align:center}
+.drop:hover{border-color:var(--electric);color:var(--text)}
+.drop.has{border-style:solid;border-color:var(--electric);color:var(--text)}
+.drop input{display:none}
+.btn{display:inline-flex;align-items:center;justify-content:center;gap:8px;width:100%;
+  background:var(--electric);color:var(--void);font-weight:800;letter-spacing:.14em;text-transform:uppercase;
+  font-size:12.5px;padding:13px;border-radius:2px}
+.btn:active{transform:translateY(1px)}
+.btn:disabled{background:var(--dimmer);color:#0d1622;cursor:not-allowed}
+.btn.ghost{background:transparent;border:1px solid var(--line2);color:var(--dim);font-weight:700}
+.btn.ghost:hover{color:var(--text);border-color:var(--dim)}
+.btn.hot{background:transparent;border:1px solid #5a1428;color:var(--hot)}
+.btn.hot:hover{background:var(--hot-soft)}
+.btn.sm{width:auto;padding:8px 11px;font-size:10px}
+.hint{font-size:11px;color:var(--dim);line-height:1.6;margin-top:10px}
+.hint b{color:var(--text);font-weight:500}
+
+/* section labels */
+.seclabel{font-size:10.5px;letter-spacing:.22em;text-transform:uppercase;color:var(--dim);
+  margin:30px 0 11px;display:flex;align-items:center;gap:10px}
+.seclabel::after{content:"";flex:1;height:1px;background:var(--line)}
+.seclabel .ct{color:var(--electric)}
+
+/* lineup strips */
+.rack{display:flex;flex-direction:column;gap:6px}
+.strip{display:flex;align-items:stretch;background:var(--panel);border:1px solid var(--line);border-radius:3px;overflow:hidden}
+.strip .num{flex:0 0 42px;display:flex;align-items:center;justify-content:center;font-weight:800;
+  font-size:13px;color:var(--dim);background:var(--panel-2);border-right:1px solid var(--line)}
+.strip .body{flex:1;min-width:0;padding:10px 13px}
+.strip .who{font-weight:700;font-size:13.5px;display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+.strip .meta{font-size:10.5px;color:var(--dim);margin-top:3px;letter-spacing:.04em;display:flex;gap:10px;flex-wrap:wrap}
+.strip.deck{border-color:#14506b}
+.strip.deck .num{color:var(--electric)}
+.strip.you .who::after{content:"YOU";font-size:9px;letter-spacing:.16em;color:var(--void);background:var(--electric);padding:1px 5px;border-radius:2px}
+.tag{font-size:9.5px;letter-spacing:.14em;text-transform:uppercase;padding:1px 6px;border:1px solid var(--line2);border-radius:2px;color:var(--dim);font-weight:500}
+.tag.ok{color:var(--electric);border-color:#14506b}
+.tag.bad{color:var(--hot);border-color:#5a1428}
+.strip .acts{flex:0 0 auto;display:flex;border-left:1px solid var(--line)}
+.strip .acts button{padding:0 11px;font-size:10px;letter-spacing:.1em;text-transform:uppercase;color:var(--dim);border-left:1px solid var(--line)}
+.strip .acts button:first-child{border-left:none}
+.strip .acts button:hover{color:var(--text);background:var(--panel-2)}
+.strip .acts button.kill:hover{color:var(--hot)}
+
+/* history */
+.ver{background:var(--panel);border:1px solid var(--line);border-radius:3px;padding:12px 14px;display:flex;gap:14px;align-items:flex-start}
+.ver .pn{font-family:'Code','JetBrains Mono',monospace;font-size:20px;color:var(--dimmer);letter-spacing:.06em;flex:0 0 46px}
+.ver.latest{border-color:#14506b}
+.ver.latest .pn{color:var(--electric)}
+.ver.skip{opacity:.6}
+.ver.skip .pn{color:var(--hot)}
+.ver .bd{flex:1;min-width:0}
+.ver .who{font-weight:700;font-size:13.5px;display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+.ver .note{font-size:12px;color:var(--dim);margin-top:4px;line-height:1.55;word-break:break-word}
+.ver .when{font-size:10.5px;color:var(--dimmer);margin-top:5px;letter-spacing:.04em}
+.ver .play{flex:0 0 auto;display:flex;gap:6px;align-items:center}
+.pbtn{width:38px;height:38px;border:1px solid var(--line2);border-radius:2px;color:var(--text);font-size:13px;display:flex;align-items:center;justify-content:center}
+.pbtn:hover{border-color:var(--electric);color:var(--electric)}
+.pbtn:disabled{opacity:.3;cursor:not-allowed}
+.pbtn.on{border-color:var(--electric);color:var(--void);background:var(--electric)}
+
+/* rules */
+.rules{border:1px solid var(--line);border-radius:3px;background:var(--panel)}
+.rules li{list-style:none;display:flex;gap:12px;padding:11px 14px;border-bottom:1px solid var(--line);font-size:12.5px;line-height:1.55}
+.rules li:last-child{border-bottom:none}
+.rules li span{color:var(--electric);font-weight:800;flex:0 0 22px}
+.rules li b{color:#fff;font-weight:700}
+
+/* join */
+.join{border:1px solid var(--line);border-radius:3px;background:var(--panel);padding:16px;display:flex;gap:14px;align-items:center;flex-wrap:wrap}
+.join p{flex:1 1 260px;font-size:12.5px;color:var(--dim)}
+.join p b{color:#fff}
+.join .btn{flex:0 0 auto;width:auto;padding:12px 18px}
+
+/* mod panel */
+.mod{border:1px solid #5a1428;border-radius:3px;background:linear-gradient(180deg,var(--hot-soft),var(--panel) 120px);padding:16px}
+.mod h3{font-size:11px;letter-spacing:.22em;text-transform:uppercase;color:var(--hot);margin-bottom:14px;font-weight:700}
+.mod .grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:8px;margin-bottom:14px}
+.mod .sub{font-size:10.5px;letter-spacing:.18em;text-transform:uppercase;color:var(--dim);margin:14px 0 8px}
+
+/* log */
+.log{font-size:11px;color:var(--dim);border:1px solid var(--line);border-radius:3px;background:var(--panel);max-height:220px;overflow:auto}
+.log div{padding:7px 12px;border-bottom:1px solid var(--line);display:flex;gap:10px}
+.log div:last-child{border-bottom:none}
+.log time{color:var(--dimmer);flex:0 0 auto}
+.log .bad{color:var(--hot)} .log .ok{color:var(--electric)}
+
+/* toast + update */
+.toast{position:fixed;left:50%;bottom:22px;transform:translateX(-50%) translateY(20px);opacity:0;
+  background:var(--panel-2);border:1px solid var(--electric);color:var(--text);padding:10px 16px;border-radius:2px;
+  font-size:12px;letter-spacing:.04em;transition:.25s;z-index:100;max-width:90vw;text-align:center}
+.toast.on{opacity:1;transform:translateX(-50%)}
+.toast.bad{border-color:var(--hot)}
+.foot{margin-top:40px;padding-top:14px;border-top:1px solid var(--line);display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap;font-size:10.5px;color:var(--dimmer);letter-spacing:.1em;text-transform:uppercase}
+.foot button{font-size:10.5px;letter-spacing:.14em;text-transform:uppercase;color:var(--dim);border:1px solid var(--line);padding:5px 10px;border-radius:2px}
+.foot button:hover{color:var(--text);border-color:var(--dim)}
+.hide{display:none!important}
+@media(max-width:560px){.clock{text-align:left}.stats b{font-size:18px}.ver{flex-wrap:wrap}.strip .acts button{padding:0 8px}}
+</style>
+</head>
+<body>
+<div class="wrap">
+
+  <header class="mast">
+    <div class="brand">PR<span class="z">0</span>CESS_LIVE <span class="dv">//</span> THE RELAY</div>
+    <div class="mastr">
+      <span class="pill live" id="statPill">LIVE</span>
+      <span class="pill btnish" id="loginPill">LOG IN WITH TWITCH</span>
+    </div>
+  </header>
+
+  <!-- DEMO CONTROLS: goes away once the database is wired up -->
+  <div class="demo" id="demoBar">
+    <b>Demo mode</b>
+    <span>View as</span>
+    <select id="viewAs"></select>
+    <span class="sp"></span>
+    <button id="ffBtn" title="Jump the clock forward 12 hours">+12H</button>
+    <button id="resetBtn">Reset demo</button>
+  </div>
+
+  <section class="track">
+    <div class="k">Community mega-collab · started on stream</div>
+    <h1 id="trackTitle">UNTITLED COLLAB</h1>
+    <div class="stats">
+      <div><b id="stPass">0</b><span>Passes</span></div>
+      <div><b id="stPeople">0</b><span>Producers</span></div>
+      <div><b id="stLine">0</b><span>In lineup</span></div>
+      <div><b id="stDays">0</b><span>Days running</span></div>
+    </div>
+  </section>
+
+  <div class="seclabel">Now holding</div>
+  <div id="holdBox"></div>
+  <div id="myBox"></div>
+
+  <div class="seclabel">Lineup <span class="ct" id="lineCt"></span></div>
+  <div class="rack" id="lineup"></div>
+  <div id="joinBox" style="margin-top:8px"></div>
+
+  <div class="seclabel">Versions <span class="ct" id="verCt"></span></div>
+  <div class="rack" id="history"></div>
+
+  <div class="seclabel">The rules</div>
+  <ul class="rules">
+    <li><span>01</span><div>You get <b id="ruleHours">48 hours</b>. The clock starts the second the track lands on you. Run out and you get <b>skipped</b>: the track moves on without your changes.</div></li>
+    <li><span>02</span><div>One <b>+24h extension</b> per turn. Ask for it before your time's up, not after.</div></li>
+    <li><span>03</span><div><b>Add, don't delete.</b> Mute someone's part if it's in your way. Never remove it.</div></li>
+    <li><span>04</span><div>Upload a <b>Collect All and Save</b> project (zipped) plus an <b>MP3 bounce</b> of the full track as it stands.</div></li>
+    <li><span>05</span><div><b>Freeze or resample anything third-party.</b> The next person might not own your plugins.</div></li>
+    <li><span>06</span><div>Leave a note saying what you added. That's your credit.</div></li>
+    <li><span>07</span><div>Two skips and you're out of the lineup.</div></li>
+  </ul>
+
+  <div id="modWrap" class="hide">
+    <div class="seclabel">Mod panel</div>
+    <div class="mod">
+      <h3>■ Mod controls</h3>
+      <div class="grid">
+        <button class="btn hot" id="mSkip">Skip current holder</button>
+        <button class="btn ghost" id="mPause">Pause relay</button>
+        <button class="btn ghost" id="mExtend">Give +24h</button>
+      </div>
+      <div class="row">
+        <div class="field"><label>Hold time (hours)</label><input type="number" id="mHours" min="6" max="168" step="1"></div>
+        <div class="field"><label>Track title</label><input type="text" id="mTitle" maxlength="60"></div>
+      </div>
+      <div class="row">
+        <div class="field"><label>Add producer to lineup</label><input type="text" id="mAddName" placeholder="Twitch name" maxlength="30"></div>
+        <div class="field" style="flex:0 0 auto;display:flex;align-items:flex-end"><button class="btn sm" id="mAdd" style="padding:11px 16px">Add</button></div>
+      </div>
+      <button class="btn ghost" id="mSave" style="margin-top:2px">Save settings</button>
+      <div class="sub">Lineup and version rollback are on each row above.</div>
+    </div>
+  </div>
+
+  <div class="seclabel">Activity</div>
+  <div class="log" id="log"></div>
+
+  <div class="foot">
+    <span>PR0CESS_LIVE // THE RELAY · <span id="buildTag"></span></span>
+    <button id="updBtn">↻ Update</button>
+  </div>
+</div>
+
+<div class="toast" id="toast"></div>
+
+<script>
+/* ==========================================================================
+   THE RELAY — front end. DEMO MODE: all data lives in this browser only
+   (localStorage). The database swap replaces the STORE section only.
+   ========================================================================== */
+const BUILD = 'relay-v1-demo';
+const H = 3600e3;
+const KEY = 'relay_demo_v1';
+
+/* ---------- STORE (demo) ---------- */
+function seed(){
+  const now = Date.now();
+  const st = {
+    title:'UNTITLED COLLAB', hours:48, paused:false, pausedAt:null,
+    startedAt: now - 1.6*24*H,
+    mods:['NoBeatsAttached','GREXBEATZ'],
+    people:{
+      raftyr:{name:'Raftyr', skips:0, ontime:1, ext:0},
+      hgods:{name:'HGods', skips:0, ontime:1, ext:0},
+      noose:{name:'Noose', skips:0, ontime:0, ext:0},
+      yami:{name:'YAMI', skips:0, ontime:0, ext:0},
+      perses:{name:'PERSES', skips:0, ontime:0, ext:0},
+      shvllow:{name:'Shvllow', skips:1, ontime:0, ext:0},
+      nobeatsattached:{name:'NoBeatsAttached', skips:0, ontime:0, ext:0},
+      grexbeatz:{name:'GREXBEATZ', skips:0, ontime:0, ext:0}
+    },
+    holder:{id:'noose', since: now - 30*H, due: now + 18*H, extended:false},
+    lineup:['yami','perses','shvllow'],
+    versions:[
+      {n:1, by:'raftyr', note:'The loop that started it. Chopped soul sample, 88 BPM.', at: now - 1.6*24*H, file:'collab_p1.zip', size:62e6, audio:null, status:'ok'},
+      {n:2, by:'hgods', note:'Drums. Hard knock, swung hats, 808 slides on the turnaround.', at: now - 30*H, file:'collab_p2.zip', size:118e6, audio:null, status:'ok'}
+    ],
+    log:[
+      {t: now - 30*H, m:'HGods passed on time → Noose has it.', c:'ok'},
+      {t: now - 1.6*24*H, m:'Relay started on stream. Raftyr laid the loop.', c:'ok'}
+    ]
+  };
+  return st;
+}
+let S;
+function load(){ try{ S = JSON.parse(localStorage.getItem(KEY)); }catch(e){ S=null; } if(!S) S = seed(); }
+function save(){ try{ localStorage.setItem(KEY, JSON.stringify(S)); }catch(e){} }
+
+/* demo clock offset so +12H works */
+let skew = 0; try{ skew = +localStorage.getItem(KEY+'_skew')||0; }catch(e){}
+const now = () => Date.now() + skew;
+
+/* who's looking (demo: picker; later: Twitch login) */
+let me = null; try{ me = localStorage.getItem(KEY+'_me') || null; }catch(e){}
+const isMod = () => me && S.mods.map(x=>x.toLowerCase()).includes(S.people[me]?.name.toLowerCase());
+
+/* ---------- helpers ---------- */
+const $ = id => document.getElementById(id);
+const esc = s => String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const nm = id => S.people[id]?.name || id;
+function fmtLeft(ms){
+  const neg = ms<0; ms=Math.abs(ms);
+  const h=Math.floor(ms/H), m=Math.floor(ms%H/60e3), s=Math.floor(ms%60e3/1e3);
+  return (neg?'-':'')+String(h).padStart(2,'0')+':'+String(m).padStart(2,'0')+':'+String(s).padStart(2,'0');
+}
+function ago(t){
+  const d = now()-t, m = Math.round(d/60e3);
+  if(m<1) return 'just now'; if(m<60) return m+'m ago';
+  const h = Math.round(m/60); if(h<48) return h+'h ago';
+  return Math.round(h/24)+'d ago';
+}
+function stamp(t){ const d=new Date(t); return d.toLocaleDateString(undefined,{month:'short',day:'numeric'})+' '+d.toLocaleTimeString(undefined,{hour:'numeric',minute:'2-digit'}); }
+function mb(b){ return (b/1e6).toFixed(0)+'MB'; }
+function log(m,c){ S.log.unshift({t:now(),m,c:c||''}); S.log = S.log.slice(0,200); }
+function toast(m,bad){ const t=$('toast'); t.textContent=m; t.className='toast on'+(bad?' bad':''); clearTimeout(toast._t); toast._t=setTimeout(()=>t.className='toast',2600); }
+function record(id){
+  const p = S.people[id]; if(!p) return '';
+  let out=''; if(p.ontime) out+=`<span class="tag ok">${p.ontime} on time</span>`;
+  if(p.ext) out+=`<span class="tag">${p.ext} ext</span>`;
+  if(p.skips) out+=`<span class="tag bad">${p.skips} skip${p.skips>1?'s':''}</span>`;
+  return out;
+}
+
+/* ---------- relay engine ---------- */
+function handTo(nextId){
+  if(nextId){
+    S.holder = {id:nextId, since:now(), due:now()+S.hours*H, extended:false};
+    S.lineup = S.lineup.filter(x=>x!==nextId);
+  } else S.holder = null;
+}
+function advance(){ handTo(S.lineup[0]||null); if(S.holder) log(`${nm(S.holder.id)} has the track. ${S.hours}h on the clock.`,'ok'); else log('Lineup empty. Relay waiting for someone to join.'); }
+
+function skipHolder(reason){
+  if(!S.holder) return;
+  const id = S.holder.id, p = S.people[id];
+  p.skips++;
+  S.versions.push({n:null, by:id, note:reason, at:now(), status:'skip'});
+  log(`${nm(id)} got skipped (${reason}). Track goes on from the last good version.`,'bad');
+  if(p.skips>=2){ log(`${nm(id)} hit 2 skips. Out of the lineup.`,'bad'); }
+  else { S.lineup.push(id); } // back of the line
+  advance();
+}
+
+function tick(){
+  if(S.holder && !S.paused && now() > S.holder.due){ skipHolder('time ran out'); save(); render(); return; }
+  paintClock();
+}
+
+/* ---------- render ---------- */
+function render(){
+  $('trackTitle').textContent = S.title;
+  const good = S.versions.filter(v=>v.status==='ok');
+  $('stPass').textContent = good.length;
+  $('stPeople').textContent = new Set(good.map(v=>v.by)).size;
+  $('stLine').textContent = S.lineup.length;
+  $('stDays').textContent = Math.max(1,Math.ceil((now()-S.startedAt)/(24*H)));
+  $('ruleHours').textContent = S.hours+' hours';
+  $('statPill').className = 'pill '+(S.paused?'paused':'live');
+  $('statPill').textContent = S.paused?'PAUSED':'LIVE · PASS '+String(good.length+1).padStart(2,'0');
+  $('loginPill').textContent = me ? nm(me).toUpperCase()+(isMod()?' · MOD':'') : 'LOG IN WITH TWITCH';
+  renderHold(); renderMine(); renderLineup(); renderJoin(); renderHistory(); renderMod(); renderLog();
+}
+
+function renderHold(){
+  const b = $('holdBox');
+  if(!S.holder){ b.innerHTML = `<div class="hold"><div class="empty">Nobody's holding the track. Next person to join gets it.</div></div>`; return; }
+  const h = S.holder, mine = h.id===me;
+  const deck = S.lineup[0];
+  b.innerHTML = `
+  <div class="hold ${mine?'mine':''}" id="holdCard">
+    <div class="top">
+      <div>
+        <div class="lbl">${mine?'▶ It\'s on you':'▶ Holding the track'}</div>
+        <div class="name">${esc(nm(h.id))}</div>
+        <div class="sub">Got it ${ago(h.since)}${h.extended?' · extended +24h':''} ${record(h.id)}</div>
+      </div>
+      <div class="clock"><div class="t" id="clk">--:--:--</div><div class="s" id="clkS">left to pass it</div></div>
+    </div>
+    <div class="bar"><i id="clkBar" style="width:100%"></i></div>
+    <div class="ondeck"><span>On deck: <b>${deck?esc(nm(deck)):'nobody yet'}</b></span><span>Due ${stamp(h.due)}</span></div>
+  </div>`;
+  paintClock();
+}
+function paintClock(){
+  if(!S.holder || !$('clk')) return;
+  const h=S.holder, t = S.paused ? (h.due-(S.pausedAt||now())) : h.due-now();
+  const total = h.due-h.since;
+  $('clk').textContent = fmtLeft(Math.max(0,t));
+  $('clkS').textContent = S.paused ? 'paused' : 'left to pass it';
+  $('clkBar').style.width = Math.max(0,Math.min(100,t/total*100))+'%';
+  $('holdCard').classList.toggle('late', t < 6*H && !S.paused);
+}
+
+let upFile=null, upAudio=null;
+function renderMine(){
+  const b = $('myBox');
+  if(!S.holder || S.holder.id!==me){ b.innerHTML=''; return; }
+  const last = [...S.versions].reverse().find(v=>v.status==='ok');
+  b.innerHTML = `
+  <div class="mybox">
+    <h3>Your turn</h3>
+    <div class="row" style="margin-bottom:14px">
+      <button class="btn" id="dlBtn">↓ Download pass ${String(last?last.n:0).padStart(2,'0')}${last&&last.size?' · '+mb(last.size):''}</button>
+      <button class="btn ghost" id="extBtn" ${S.holder.extended?'disabled':''}>${S.holder.extended?'Extension used':'Need +24h'}</button>
+    </div>
+    <div class="row">
+      <label class="drop" id="dropProj"><input type="file" id="fProj" accept=".zip,.als"><span class="dt">Project (.zip of Collect All and Save) <span style="color:var(--electric)">*</span></span></label>
+      <label class="drop" id="dropAud"><input type="file" id="fAud" accept="audio/*,.mp3,.wav"><span class="dt">MP3 bounce of the full track <span style="color:var(--electric)">*</span></span></label>
+    </div>
+    <div class="field" style="margin-top:12px"><label>What did you add? <span class="req">*</span></label>
+      <textarea id="fNote" maxlength="280" placeholder="e.g. bassline + a vocal chop in the hook"></textarea></div>
+    <button class="btn" id="passBtn">Pass it on →</button>
+    <div class="hint">Passing hands it straight to <b>${S.lineup[0]?esc(nm(S.lineup[0])):'the next person who joins'}</b>. You can't take it back.</div>
+  </div>`;
+  upFile=null; upAudio=null;
+  $('fProj').onchange = e => { upFile=e.target.files[0]||null; const d=$('dropProj'); d.classList.toggle('has',!!upFile); if(upFile) d.querySelector('.dt').textContent = '✓ '+upFile.name+' · '+mb(upFile.size); };
+  $('fAud').onchange = e => { upAudio=e.target.files[0]||null; const d=$('dropAud'); d.classList.toggle('has',!!upAudio); if(upAudio) d.querySelector('.dt').textContent = '✓ '+upAudio.name; };
+  $('dlBtn').onclick = () => toast('Demo: download starts here once the database is hooked up.');
+  $('extBtn').onclick = () => { if(S.holder.extended) return; S.holder.extended=true; S.holder.due+=24*H; S.people[me].ext++; log(`${nm(me)} took the +24h extension.`); save(); render(); toast('+24h added.'); };
+  $('passBtn').onclick = pass;
+}
+const audioURLs = {}; // demo: session-only previews
+function pass(){
+  const note = $('fNote').value.trim();
+  if(!upFile) return toast('Add your project zip first.',1);
+  if(!upAudio) return toast('Add the MP3 bounce too.',1);
+  if(note.length<3) return toast('Say what you added.',1);
+  const n = Math.max(0,...S.versions.map(v=>v.n||0))+1;
+  audioURLs[n] = URL.createObjectURL(upAudio);
+  S.versions.push({n, by:me, note, at:now(), file:upFile.name, size:upFile.size, audio:true, status:'ok'});
+  const late = now() > S.holder.due;
+  S.people[me].ontime += late?0:1;
+  log(`${nm(me)} passed it on${S.holder.extended?' (used extension)':''}.`,'ok');
+  advance(); save(); render(); toast('Passed. Nice.');
+}
+
+function renderLineup(){
+  $('lineCt').textContent = S.lineup.length ? S.lineup.length+' waiting' : '';
+  const mod = isMod();
+  if(!S.lineup.length){ $('lineup').innerHTML = `<div class="strip"><div class="body" style="color:var(--dim);font-size:12px">Nobody's waiting. Join below.</div></div>`; return; }
+  let eta = S.holder ? S.holder.due : now();
+  $('lineup').innerHTML = S.lineup.map((id,i)=>{
+    const row = `<div class="strip ${i===0?'deck':''} ${id===me?'you':''}">
+      <div class="num">${String(i+1).padStart(2,'0')}</div>
+      <div class="body"><div class="who">${esc(nm(id))} ${record(id)}</div>
+        <div class="meta"><span>${i===0?'On deck · ':''}gets it by ~${stamp(eta)}</span></div></div>
+      ${mod?`<div class="acts">
+        <button data-a="up" data-i="${i}" title="Move up">↑</button>
+        <button data-a="down" data-i="${i}" title="Move down">↓</button>
+        <button class="kill" data-a="rm" data-i="${i}" title="Remove">✕</button></div>`:
+        (id===me?`<div class="acts"><button class="kill" data-a="leave" data-i="${i}">Leave</button></div>`:'')}
+    </div>`;
+    eta += S.hours*H; return row;
+  }).join('');
+  $('lineup').querySelectorAll('button[data-a]').forEach(b=>b.onclick=()=>{
+    const i=+b.dataset.i, a=b.dataset.a, L=S.lineup;
+    if(a==='up' && i>0) [L[i-1],L[i]]=[L[i],L[i-1]];
+    if(a==='down' && i<L.length-1) [L[i+1],L[i]]=[L[i],L[i+1]];
+    if(a==='rm'){ if(!confirmInline(b)) return; log(`Mod removed ${nm(L[i])} from the lineup.`,'bad'); L.splice(i,1); }
+    if(a==='leave'){ if(!confirmInline(b)) return; log(`${nm(L[i])} left the lineup.`); L.splice(i,1); }
+    save(); render();
+  });
+}
+/* two-tap confirm, no browser popups */
+function confirmInline(btn){
+  if(btn.dataset.armed) return true;
+  btn.dataset.armed='1'; const old=btn.textContent; btn.textContent='Sure?';
+  setTimeout(()=>{ if(btn.isConnected){ delete btn.dataset.armed; btn.textContent=old; } },2500);
+  return false;
+}
+
+function renderJoin(){
+  const b=$('joinBox');
+  if(!me){ b.innerHTML = `<div class="join"><p><b>Want in?</b> Log in with Twitch and join the lineup. You'll get pinged in Discord when it's your turn.</p><button class="btn" id="jLogin">Log in with Twitch</button></div>`; $('jLogin').onclick=()=>$('loginPill').click(); return; }
+  const p=S.people[me];
+  if(p.skips>=2){ b.innerHTML = `<div class="join"><p>You hit 2 skips, so you're out of this relay. Talk to a mod.</p></div>`; return; }
+  if(S.holder?.id===me || S.lineup.includes(me)){ b.innerHTML=''; return; }
+  b.innerHTML = `<div class="join"><p>You're not in the lineup. Join and you go to the back of the line.</p><button class="btn" id="jBtn">Join the lineup</button></div>`;
+  $('jBtn').onclick=()=>{ S.lineup.push(me); log(`${nm(me)} joined the lineup.`); if(!S.holder) advance(); save(); render(); toast("You're in."); };
+}
+
+let playing=null, au=new Audio();
+au.onended=()=>{ playing=null; renderHistory(); };
+function renderHistory(){
+  const vs=[...S.versions].reverse(), mod=isMod();
+  const latestOk = vs.find(v=>v.status==='ok');
+  $('verCt').textContent = S.versions.filter(v=>v.status==='ok').length+' good';
+  $('history').innerHTML = vs.map(v=>{
+    const skip=v.status==='skip', rolled=v.status==='rolled';
+    const can = !!audioURLs[v.n];
+    return `<div class="ver ${v===latestOk?'latest':''} ${skip||rolled?'skip':''}">
+      <div class="pn">${v.n?String(v.n).padStart(2,'0'):'✕'}</div>
+      <div class="bd">
+        <div class="who">${esc(nm(v.by))} ${v===latestOk?'<span class="tag ok">Latest</span>':''}${skip?'<span class="tag bad">Skipped</span>':''}${rolled?'<span class="tag bad">Rolled back</span>':''}</div>
+        <div class="note">${esc(v.note)}</div>
+        <div class="when">${stamp(v.at)}${v.size?' · '+mb(v.size):''}</div>
+      </div>
+      <div class="play">
+        ${skip||rolled?'':`<button class="pbtn ${playing===v.n?'on':''}" data-p="${v.n}" ${can?'':'disabled title="Preview plays once files are stored"'}>${playing===v.n?'■':'▶'}</button>`}
+        ${mod && v.status==='ok' && v!==latestOk ? `<button class="btn sm ghost" data-rb="${v.n}">Roll back here</button>`:''}
+      </div>
+    </div>`;
+  }).join('');
+  $('history').querySelectorAll('[data-p]').forEach(b=>b.onclick=()=>{
+    const n=+b.dataset.p;
+    if(playing===n){ au.pause(); playing=null; } else { au.src=audioURLs[n]; au.play(); playing=n; }
+    renderHistory();
+  });
+  $('history').querySelectorAll('[data-rb]').forEach(b=>b.onclick=()=>{
+    if(!confirmInline(b)) return;
+    const n=+b.dataset.rb;
+    S.versions.forEach(v=>{ if(v.n>n && v.status==='ok') v.status='rolled'; });
+    log(`Mod rolled the track back to pass ${String(n).padStart(2,'0')}.`,'bad');
+    save(); render(); toast('Rolled back. Current holder works from pass '+String(n).padStart(2,'0')+'.');
+  });
+}
+
+function renderMod(){
+  const on=isMod(); $('modWrap').classList.toggle('hide',!on); if(!on) return;
+  $('mHours').value=S.hours; $('mTitle').value=S.title;
+  $('mPause').textContent = S.paused?'Resume relay':'Pause relay';
+  $('mSkip').disabled = !S.holder; $('mExtend').disabled = !S.holder;
+}
+function renderLog(){
+  $('log').innerHTML = S.log.slice(0,40).map(l=>`<div><time>${stamp(l.t)}</time><span class="${l.c}">${esc(l.m)}</span></div>`).join('') || '<div>Nothing yet.</div>';
+}
+
+/* ---------- mod actions ---------- */
+$('mSkip').onclick = function(){ if(!confirmInline(this)) return; skipHolder('skipped by a mod'); save(); render(); toast('Skipped.'); };
+$('mExtend').onclick = ()=>{ if(!S.holder) return; S.holder.due+=24*H; log(`Mod gave ${nm(S.holder.id)} +24h.`); save(); render(); toast('+24h given.'); };
+$('mPause').onclick = ()=>{
+  if(S.paused){ if(S.holder) S.holder.due += now()-S.pausedAt; S.paused=false; S.pausedAt=null; log('Relay resumed.','ok'); }
+  else { S.paused=true; S.pausedAt=now(); log('Relay paused by a mod. Clock stopped.','bad'); }
+  save(); render();
+};
+$('mSave').onclick = ()=>{
+  const h = Math.max(6,Math.min(168,parseInt($('mHours').value)||48));
+  if(h!==S.hours){ log(`Hold time set to ${h}h (applies from the next handoff).`); S.hours=h; }
+  const t=$('mTitle').value.trim(); if(t && t!==S.title){ S.title=t.toUpperCase(); log(`Track renamed to ${S.title}.`); }
+  save(); render(); toast('Saved.');
+};
+$('mAdd').onclick = ()=>{
+  const n=$('mAddName').value.trim(); if(!n) return;
+  const id=n.toLowerCase().replace(/[^a-z0-9_]/g,''); if(!id) return;
+  if(!S.people[id]) S.people[id]={name:n,skips:0,ontime:0,ext:0};
+  if(S.lineup.includes(id)||S.holder?.id===id) return toast('Already in.',1);
+  S.lineup.push(id); log(`Mod added ${nm(id)} to the lineup.`); if(!S.holder) advance();
+  $('mAddName').value=''; save(); render();
+};
+
+/* ---------- login (demo picker for now) ---------- */
+$('loginPill').onclick = ()=>{ $('viewAs').focus(); toast('Demo: pick who you are in the "View as" box. Real Twitch login comes with the database.'); };
+function fillViewAs(){
+  $('viewAs').innerHTML = `<option value="">Logged out</option>`+Object.keys(S.people).map(id=>`<option value="${id}">${esc(nm(id))}${S.mods.includes(nm(id))?' (mod)':''}</option>`).join('');
+  $('viewAs').value = me||'';
+}
+$('viewAs').onchange = e=>{ me=e.target.value||null; try{ me?localStorage.setItem(KEY+'_me',me):localStorage.removeItem(KEY+'_me'); }catch(_){} render(); };
+$('ffBtn').onclick = ()=>{ skew+=12*H; try{localStorage.setItem(KEY+'_skew',skew);}catch(e){} tick(); render(); toast('Clock jumped +12h.'); };
+$('resetBtn').onclick = function(){ if(!confirmInline(this)) return; S=seed(); skew=0; try{localStorage.removeItem(KEY+'_skew');}catch(e){} save(); fillViewAs(); render(); toast('Demo reset.'); };
+
+/* ---------- update button: pull the newest build without a manual refresh ---------- */
+$('buildTag').textContent = BUILD;
+$('updBtn').onclick = ()=>{ const u=new URL(location.href); u.searchParams.set('v',Date.now()); location.replace(u); };
+
+load(); fillViewAs(); render();
+setInterval(tick,1000);
+</script>
+</body>
+</html>
