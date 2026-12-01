@@ -205,6 +205,15 @@ input:focus,textarea:focus,select.in:focus{outline:none;border-color:var(--elect
 .foot button:hover{color:var(--text);border-color:var(--dim)}
 .hide{display:none!important}
 
+/* ---- uploads ---- */
+.prog{margin-top:12px;display:none}
+.prog.on{display:block}
+.prog .pb{height:6px;background:var(--line);border-radius:3px;overflow:hidden}
+.prog .pb i{display:block;height:100%;width:0;background:var(--electric);transition:width .3s}
+.prog .pt{font-size:11px;color:var(--dim);margin-top:6px;letter-spacing:.04em}
+.prog .pt b{color:var(--text)}
+.banner{border:1px solid #5a1428;background:var(--hot-soft);color:var(--text);padding:12px 14px;border-radius:3px;font-size:12px;margin-bottom:18px}
+.modout{font-size:11px;color:var(--dim);margin-top:10px;white-space:pre-wrap;word-break:break-word}
 /* ---- producer names ---- */
 .tw{font-size:10.5px;color:var(--dimmer);font-weight:400;letter-spacing:.04em}
 .prof{border:1px solid var(--line);border-radius:3px;background:var(--panel);padding:16px;margin:-12px 0 24px;display:flex;gap:12px;align-items:flex-end;flex-wrap:wrap}
@@ -307,10 +316,15 @@ input:focus,textarea:focus,select.in:focus{outline:none;border-color:var(--elect
       </div>
       <div class="row">
         <div class="field"><label>Add producer to lineup</label><input type="text" id="mAddName" placeholder="their Twitch name" maxlength="30"></div>
-        <div class="field" style="flex:0 0 auto;display:flex;align-items:flex-end"><button class="btn sm" id="mAdd" style="padding:11px 16px">Add</button></div>
+        <div class="field" style="flex:0 0 auto;display:flex;align-items:flex-end;gap:6px"><button class="btn sm" id="mAdd" style="padding:11px 16px">Add</button><button class="btn sm ghost" id="mClear" style="padding:11px 12px">Clear skips</button></div>
       </div>
       <button class="btn ghost" id="mSave">Save settings</button>
       <div class="hint">Reorder or kick people from the lineup with the buttons on their row. Roll back from the version list.</div>
+      <div class="grid" style="margin-top:18px;margin-bottom:0">
+        <button class="btn ghost" id="mDl">↓ Download latest project</button>
+        <button class="btn ghost" id="mCors">Connect storage (one-time)</button>
+      </div>
+      <div class="modout" id="mOut"></div>
     </div>
   </div>
 
@@ -320,358 +334,357 @@ input:focus,textarea:focus,select.in:focus{outline:none;border-color:var(--elect
   </div>
 </div>
 
-<!-- DEMO CONTROLS: removed once the database is wired up -->
-<div class="demo" id="demoBar">
-  <b>Demo</b>
-  <select id="viewAs"></select>
-  <button id="ffBtn" title="Jump the clock forward 12 hours">+12H</button>
-  <button id="resetBtn">Reset</button>
-</div>
-
 <div class="toast" id="toast"></div>
 
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/dist/umd/supabase.min.js"></script>
 <script>
 /* ==========================================================================
-   THE RELAY — front end. DEMO MODE: all data lives in this browser only
-   (localStorage). The database swap replaces the STORE section only.
+   THE RELAY — live version. Data: Supabase (stream project). Files: Backblaze,
+   through the "relay" function. No keys in this file: the publish workflow
+   plugs the Supabase address + public key in from repo Secrets.
    ========================================================================== */
-const BUILD = 'relay-v3-demo';
+const BUILD = 'relay-v4';
 const H = 3600e3;
-const KEY = 'relay_demo_v3';
+const SB_URL = "__SB_STREAM_URL__";
+const SB_KEY = "__SB_STREAM_KEY__";
+const READY = SB_URL.startsWith('https://') && window.supabase;
+const sb = READY ? window.supabase.createClient(SB_URL, SB_KEY) : null;
 
-/* ---------- STORE (demo) ---------- */
-function seed(){
-  const now = Date.now();
-  const st = {
-    title:'UNTITLED COLLAB', hours:72, paused:false, pausedAt:null,
-    startedAt: now - 1.6*24*H,
-    mods:['NoBeatsAttached','GREXBEATZ'],
-    people:{
-      raftyr:{name:'Raftyr', skips:0, ontime:1, ext:0},
-      hgods:{name:'HGods', skips:0, ontime:1, ext:0},
-      noose:{name:'Noose', skips:0, ontime:0, ext:0},
-      yami:{name:'YAMI', skips:0, ontime:0, ext:0},
-      perses:{name:'PERSES', skips:0, ontime:0, ext:0},
-      shvllow:{name:'Shvllow', skips:1, ontime:0, ext:0},
-      nobeatsattached:{name:'NoBeatsAttached', skips:0, ontime:0, ext:0},
-      grexbeatz:{name:'GREXBEATZ', skips:0, ontime:0, ext:0}
-    },
-    holder:{id:'noose', since: now - 30*H, due: now + 42*H, extended:false},
-    lineup:['yami','perses','shvllow'],
-    versions:[
-      {n:1, by:'raftyr', note:'The loop that started it. Chopped soul sample, 88 BPM.', at: now - 1.6*24*H, file:'collab_p1.zip', size:62e6, audio:null, status:'ok'},
-      {n:2, by:'hgods', note:'Drums. Hard knock, swung hats, 808 slides on the turnaround.', at: now - 30*H, file:'collab_p2.zip', size:118e6, audio:null, status:'ok'}
-    ],
-    log:[
-      {t: now - 30*H, m:'HGods passed on time → Noose has it.', c:'ok'},
-      {t: now - 1.6*24*H, m:'Relay started on stream. Raftyr laid the loop.', c:'ok'}
-    ]
-  };
-  return st;
-}
-let S;
-function load(){ try{ S = JSON.parse(localStorage.getItem(KEY)); }catch(e){ S=null; } if(!S) S = seed(); }
-function save(){ try{ localStorage.setItem(KEY, JSON.stringify(S)); }catch(e){} }
-
-/* demo clock offset so +12H works */
-let skew = 0; try{ skew = +localStorage.getItem(KEY+'_skew')||0; }catch(e){}
-const now = () => Date.now() + skew;
-
-/* who's looking (demo: picker; later: Twitch login) */
-let me = null; try{ me = localStorage.getItem(KEY+'_me') || null; }catch(e){}
-const isMod = () => me && S.mods.map(x=>x.toLowerCase()).includes(S.people[me]?.name.toLowerCase());
-
-/* ---------- helpers ---------- */
 const $ = id => document.getElementById(id);
-const esc = s => String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
-const nm = id => S.people[id]?.prod || S.people[id]?.name || id;          // producer name first
-const tw = id => S.people[id]?.name || id;                                   // twitch login
-const twTag = id => S.people[id]?.prod ? `<span class="tw">@${esc(tw(id))}</span>` : '';
-function fmtLeft(ms){
-  const neg = ms<0; ms=Math.abs(ms);
-  const h=Math.floor(ms/H), m=Math.floor(ms%H/60e3), s=Math.floor(ms%60e3/1e3);
-  return (neg?'-':'')+String(h).padStart(2,'0')+':'+String(m).padStart(2,'0')+':'+String(s).padStart(2,'0');
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+let S = null, skew = 0, me = null, busy = false;
+const now = () => Date.now() + skew;
+const T = x => x ? Date.parse(x) : null;
+const P = id => (S && S.people[id]) || null;
+const nm = id => { const p = P(id); return (p && (p.prod || p.display)) || id || ''; };
+const tw = id => { const p = P(id); return (p && (p.display || p.login)) || id; };
+const twTag = id => { const p = P(id); return p && p.prod ? `<span class="tw">@${esc(tw(id))}</span>` : ''; };
+const isMod = () => !!(S && S.is_mod);
+const pad = n => String(n).padStart(2, '0');
+
+function fmtLeft(ms){ ms = Math.max(0, ms); const h = Math.floor(ms/H), m = Math.floor(ms%H/60e3), s = Math.floor(ms%60e3/1e3); return pad(h)+':'+pad(m)+':'+pad(s); }
+function ago(t){ const m = Math.round((now()-t)/60e3); if(m<1) return 'just now'; if(m<60) return m+'m ago'; const h = Math.round(m/60); if(h<48) return h+'h ago'; return Math.round(h/24)+'d ago'; }
+function stamp(t){ const d = new Date(t); return d.toLocaleDateString(undefined,{month:'short',day:'numeric'})+' '+d.toLocaleTimeString(undefined,{hour:'numeric',minute:'2-digit'}); }
+function gb(b){ return b >= 1e9 ? (b/1e9).toFixed(2)+'GB' : Math.max(1, Math.round(b/1e6))+'MB'; }
+function toast(m, bad){ const t = $('toast'); t.textContent = m; t.className = 'toast on'+(bad?' bad':''); clearTimeout(toast._t); toast._t = setTimeout(()=>t.className='toast', 3200); }
+function confirmInline(btn){ if(btn.dataset.armed) return true; btn.dataset.armed='1'; const old = btn.innerHTML; btn.textContent = 'Sure?'; setTimeout(()=>{ if(btn.isConnected){ delete btn.dataset.armed; btn.innerHTML = old; } }, 2500); return false; }
+
+/* ---------- server calls ---------- */
+async function rpc(name, args){ const { data, error } = await sb.rpc(name, args || {}); if(error) throw new Error(error.message); return data; }
+async function fn(body){
+  const { data, error } = await sb.functions.invoke('relay', { body });
+  if(error){ let m = error.message; try{ const j = await error.context.json(); m = j.error || m; }catch(_){} throw new Error(m); }
+  return data;
 }
-function ago(t){
-  const d = now()-t, m = Math.round(d/60e3);
-  if(m<1) return 'just now'; if(m<60) return m+'m ago';
-  const h = Math.round(m/60); if(h<48) return h+'h ago';
-  return Math.round(h/24)+'d ago';
-}
-function stamp(t){ const d=new Date(t); return d.toLocaleDateString(undefined,{month:'short',day:'numeric'})+' '+d.toLocaleTimeString(undefined,{hour:'numeric',minute:'2-digit'}); }
-function mb(b){ return (b/1e6).toFixed(0)+'MB'; }
-function log(m,c){ S.log.unshift({t:now(),m,c:c||''}); S.log = S.log.slice(0,200); }
-function toast(m,bad){ const t=$('toast'); t.textContent=m; t.className='toast on'+(bad?' bad':''); clearTimeout(toast._t); toast._t=setTimeout(()=>t.className='toast',2600); }
-function record(id){
-  const p = S.people[id]; if(!p) return '';
-  let out=''; if(p.ontime) out+=`<span class="tag ok">${p.ontime} on time</span>`;
-  if(p.ext) out+=`<span class="tag">${p.ext} ext</span>`;
-  if(p.skips) out+=`<span class="tag bad">${p.skips} skip${p.skips>1?'s':''}</span>`;
-  return out;
+async function act(name, args, okMsg){ try{ await rpc(name, args); if(okMsg) toast(okMsg); }catch(e){ toast(e.message, 1); } await refresh(); }
+
+async function refresh(){
+  if(!sb) return;
+  try{
+    S = await rpc('relay_state');
+    skew = Date.parse(S.now) - Date.now();
+    me = S.me;
+    render();
+  }catch(e){ toast('Couldn\'t load: '+e.message, 1); }
 }
 
-/* ---------- relay engine ---------- */
-function handTo(nextId){
-  if(nextId){
-    S.holder = {id:nextId, since:now(), due:now()+S.hours*H, extended:false};
-    S.lineup = S.lineup.filter(x=>x!==nextId);
-  } else S.holder = null;
-}
-function advance(){ handTo(S.lineup[0]||null); if(S.holder) log(`${nm(S.holder.id)} has the track. ${S.hours}h on the clock.`,'ok'); else log('Lineup empty. Relay waiting for someone to join.'); }
-
-function skipHolder(reason){
-  if(!S.holder) return;
-  const id = S.holder.id, p = S.people[id];
-  p.skips++;
-  S.versions.push({n:null, by:id, note:reason, at:now(), status:'skip'});
-  log(`${nm(id)} got skipped (${reason}). Track goes on from the last good version.`,'bad');
-  if(p.skips>=2){ log(`${nm(id)} hit 2 skips. Out of the lineup.`,'bad'); }
-  else { S.lineup.push(id); } // back of the line
-  advance();
-}
-
-function tick(){
-  if(S.holder && !S.paused && now() > S.holder.due){ skipHolder('time ran out'); save(); render(); return; }
-  paintClock();
-}
+/* ---------- login ---------- */
+async function login(){ await sb.auth.signInWithOAuth({ provider:'twitch', options:{ redirectTo: location.origin + location.pathname } }); }
+async function logout(){ await sb.auth.signOut(); me = null; $('profBox').classList.add('hide'); await refresh(); }
+$('loginPill').onclick = () => { if(!me) return login(); const b = $('profBox'); b.classList.toggle('hide'); b.innerHTML = ''; renderProf(); };
 
 /* ---------- render ---------- */
+function goodVersions(){ return S.versions.filter(v => v.status === 'ok'); }
 function render(){
-  $('trackTitle').textContent = S.title;
-  const good = S.versions.filter(v=>v.status==='ok');
+  const st = S.settings, good = goodVersions();
+  $('trackTitle').textContent = st.title;
   $('stPass').textContent = good.length;
-  $('stPeople').textContent = new Set(good.map(v=>v.by)).size;
+  $('stPeople').textContent = new Set(good.map(v => v.login)).size;
   $('stLine').textContent = S.lineup.length;
-  $('stDays').textContent = Math.max(1,Math.ceil((now()-S.startedAt)/(24*H)));
-  $('ruleHours').textContent = S.hours+' hours';
-  $('statPill').className = 'pill '+(S.paused?'paused':'live');
-  $('statPill').textContent = S.paused?'PAUSED':'LIVE · PASS '+String(good.length+1).padStart(2,'0');
+  $('stDays').textContent = Math.max(1, Math.ceil((now()-T(st.started_at))/(24*H)));
+  $('ruleHours').textContent = st.hours+' hours';
+  $('statPill').className = 'pill '+(st.paused ? 'paused' : 'live');
+  const nextN = Math.max(0, ...S.versions.map(v => v.n || 0)) + 1;
+  $('statPill').textContent = st.paused ? 'PAUSED' : 'LIVE · PASS '+pad(nextN);
   $('loginPill').textContent = me ? nm(me).toUpperCase()+(isMod()?' · MOD':'')+' ✎' : 'LOG IN WITH TWITCH';
-  renderHold(); renderMine(); renderLineup(); renderJoin(); renderHistory(); renderMod(); renderLog();
+  renderHold(); if(!busy) renderMine(); renderLineup(); renderJoin(); renderHistory(); renderMod(); renderLog(); renderProf();
 }
 
 function renderHold(){
-  const b = $('holdBox');
-  if(!S.holder){ b.innerHTML = `<div class="hold"><div class="empty">Nobody's holding the track. Next person to join gets it.</div></div>`; return; }
-  const h = S.holder, mine = h.id===me;
-  const deck = S.lineup[0];
+  const b = $('holdBox'), h = S.holder;
+  if(!h || !h.login){ b.innerHTML = `<div class="hold"><div class="empty">Nobody's holding the track. Next person to join gets it.</div></div>`; return; }
+  const mine = h.login === me, deck = S.lineup[0];
   b.innerHTML = `
   <div class="hold ${mine?'mine':''}" id="holdCard">
     <div class="top">
       <div>
-        <div class="lbl">${mine?'▶ It\'s on you':'▶ Holding the track'}</div>
-        <div class="name">${esc(nm(h.id))}</div>${twTag(h.id)?`<div class="sub" style="margin-top:2px">${twTag(h.id)}</div>`:''}
-        <div class="sub">Got it ${ago(h.since)}${h.extended?' · +24h used':''}</div>
+        <div class="lbl">${mine ? '▶ It\'s on you' : '▶ Holding the track'}</div>
+        <div class="name">${esc(nm(h.login))}</div>${twTag(h.login) ? `<div class="sub" style="margin-top:2px">${twTag(h.login)}</div>` : ''}
+        <div class="sub">Got it ${ago(T(h.since))}${h.extended ? ' · +24h used' : ''}</div>
       </div>
       <div class="clock"><div class="t" id="clk">--:--:--</div><div class="s" id="clkS">left to pass it</div></div>
     </div>
     <div class="bar"><i id="clkBar" style="width:100%"></i></div>
-    <div class="ondeck"><span>On deck: <b>${deck?esc(nm(deck)):'nobody yet'}</b></span><span>Due ${stamp(h.due)}</span></div>
+    <div class="ondeck"><span>On deck: <b>${deck ? esc(nm(deck)) : 'nobody yet'}</b></span><span>Due ${stamp(T(h.due))}</span></div>
   </div>`;
   paintClock();
 }
 function paintClock(){
-  if(!S.holder || !$('clk')) return;
-  const h=S.holder, t = S.paused ? (h.due-(S.pausedAt||now())) : h.due-now();
-  const total = h.due-h.since;
-  $('clk').textContent = fmtLeft(Math.max(0,t));
-  $('clkS').textContent = S.paused ? 'paused' : 'left to pass it';
-  $('clkBar').style.width = Math.max(0,Math.min(100,t/total*100))+'%';
-  $('holdCard').classList.toggle('late', t < 6*H && !S.paused);
+  if(!S || !S.holder || !S.holder.login || !$('clk')) return;
+  const h = S.holder, st = S.settings;
+  const t = st.paused ? T(h.due) - T(st.paused_at) : T(h.due) - now();
+  $('clk').textContent = fmtLeft(t);
+  $('clkS').textContent = st.paused ? 'paused' : (t <= 0 ? 'time\'s up — skipping' : 'left to pass it');
+  $('clkBar').style.width = Math.max(0, Math.min(100, t/(T(h.due)-T(h.since))*100))+'%';
+  $('holdCard').classList.toggle('late', t < 12*H && !st.paused);
 }
 
-let upFile=null, upAudio=null;
+/* ---------- your turn: download / extend / upload + pass ---------- */
+let upFile = null, upAudio = null, mineSig = '';
 function renderMine(){
   const b = $('myBox');
-  if(!S.holder || S.holder.id!==me){ b.innerHTML=''; return; }
-  const last = [...S.versions].reverse().find(v=>v.status==='ok');
+  if(!S.holder || S.holder.login !== me){ b.innerHTML = ''; mineSig = ''; return; }
+  const last = [...S.versions].reverse().find(v => v.status === 'ok' && v.has_project);
+  const next = S.lineup[0];
+  const sig = [S.holder.since, S.holder.extended, last && last.n, next, isMod()].join('|');
+  if(sig === mineSig && b.firstChild) return;   // don't wipe their files/notes on refresh
+  mineSig = sig;
   b.innerHTML = `
   <div class="mybox">
     <h3>Your turn</h3>
     <div class="row" style="margin-bottom:14px">
-      <button class="btn" id="dlBtn">↓ Download pass ${String(last?last.n:0).padStart(2,'0')}${last&&last.size?' · '+mb(last.size):''}</button>
-      <button class="btn ghost" id="extBtn" ${S.holder.extended?'disabled':''}>${S.holder.extended?'Extension used':'Need +24h'}</button>
+      <button class="btn" id="dlBtn" ${last?'':'disabled'}>${last ? '↓ Download pass '+pad(last.n)+(last.size?' · '+gb(last.size):'') : 'No project yet — you start it'}</button>
+      <button class="btn ghost" id="extBtn" ${S.holder.extended?'disabled':''}>${S.holder.extended ? 'Extension used' : 'Need +24h'}</button>
     </div>
     <div class="row">
-      <label class="drop" id="dropProj"><input type="file" id="fProj" accept=".zip,.als"><span class="dt">Project (.zip of Collect All and Save) <span style="color:var(--electric)">*</span></span></label>
-      <label class="drop" id="dropAud"><input type="file" id="fAud" accept="audio/*,.mp3,.wav"><span class="dt">MP3 bounce of the full track <span style="color:var(--electric)">*</span></span></label>
+      <label class="drop" id="dropProj"><input type="file" id="fProj" accept=".zip"><span class="dt">Project (.zip of Collect All and Save) <span style="color:var(--electric)">*</span></span></label>
+      <label class="drop" id="dropAud"><input type="file" id="fAud" accept=".mp3,.wav,.m4a,audio/*"><span class="dt">MP3 bounce of the full track <span style="color:var(--electric)">*</span></span></label>
     </div>
     <div class="field" style="margin-top:12px"><label>What did you add? <span class="req">*</span></label>
       <textarea id="fNote" maxlength="280" placeholder="e.g. bassline + a vocal chop in the hook"></textarea></div>
+    ${isMod() ? `<div class="field"><label>Credit this pass as (mods only, optional)</label><input type="text" id="fCredit" maxlength="60" placeholder="e.g. Raftyr + HGods (started on stream)"></div>` : ''}
     <button class="btn" id="passBtn">Pass it on →</button>
-    <div class="hint">Passing hands it straight to <b>${S.lineup[0]?esc(nm(S.lineup[0])):'the next person who joins'}</b>. You can't take it back.</div>
+    <div class="prog" id="prog"><div class="pb"><i id="progBar"></i></div><div class="pt" id="progTxt"></div></div>
+    <div class="hint">Passing hands it straight to <b>${next ? esc(nm(next)) : 'the next person who joins'}</b>. You can't take it back. Big projects take a while to upload: <b>keep this tab open</b> until it says done.</div>
   </div>`;
-  upFile=null; upAudio=null;
-  $('fProj').onchange = e => { upFile=e.target.files[0]||null; const d=$('dropProj'); d.classList.toggle('has',!!upFile); if(upFile) d.querySelector('.dt').textContent = '✓ '+upFile.name+' · '+mb(upFile.size); };
-  $('fAud').onchange = e => { upAudio=e.target.files[0]||null; const d=$('dropAud'); d.classList.toggle('has',!!upAudio); if(upAudio) d.querySelector('.dt').textContent = '✓ '+upAudio.name; };
-  $('dlBtn').onclick = () => toast('Demo: download starts here once the database is hooked up.');
-  $('extBtn').onclick = () => { if(S.holder.extended) return; S.holder.extended=true; S.holder.due+=24*H; S.people[me].ext++; log(`${nm(me)} took the +24h extension.`); save(); render(); toast('+24h added.'); };
+  upFile = null; upAudio = null;
+  $('fProj').onchange = e => { upFile = e.target.files[0] || null; const d = $('dropProj'); d.classList.toggle('has', !!upFile); if(upFile) d.querySelector('.dt').textContent = '✓ '+upFile.name+' · '+gb(upFile.size); };
+  $('fAud').onchange = e => { upAudio = e.target.files[0] || null; const d = $('dropAud'); d.classList.toggle('has', !!upAudio); if(upAudio) d.querySelector('.dt').textContent = '✓ '+upAudio.name+' · '+gb(upAudio.size); };
+  $('dlBtn').onclick = download;
+  $('extBtn').onclick = () => act('relay_extend', null, '+24h added.');
   $('passBtn').onclick = pass;
 }
-const audioURLs = {}; // demo: session-only previews
-function pass(){
-  const note = $('fNote').value.trim();
-  if(!upFile) return toast('Add your project zip first.',1);
-  if(!upAudio) return toast('Add the MP3 bounce too.',1);
-  if(note.length<3) return toast('Say what you added.',1);
-  const n = Math.max(0,...S.versions.map(v=>v.n||0))+1;
-  audioURLs[n] = URL.createObjectURL(upAudio);
-  S.versions.push({n, by:me, note, at:now(), file:upFile.name, size:upFile.size, audio:true, status:'ok'});
-  const late = now() > S.holder.due;
-  S.people[me].ontime += late?0:1;
-  log(`${nm(me)} passed it on${S.holder.extended?' (used extension)':''}.`,'ok');
-  advance(); save(); render(); toast('Passed. Nice.');
+
+async function download(n){
+  try{ const r = await fn(n != null ? { action:'download', n } : { action:'download' }); const a = document.createElement('a'); a.href = r.url; a.rel = 'noopener'; document.body.appendChild(a); a.click(); a.remove(); toast('Download started.'); }
+  catch(e){ toast(e.message, 1); }
 }
 
+function progress(txt, frac){ $('prog').classList.add('on'); $('progTxt').innerHTML = txt; if(frac != null) $('progBar').style.width = (frac*100).toFixed(1)+'%'; }
+
+function putBlob(url, blob, onProg){
+  return new Promise((res, rej) => {
+    const x = new XMLHttpRequest();
+    x.open('PUT', url);
+    x.upload.onprogress = e => onProg && onProg(e.loaded);
+    x.onload = () => (x.status >= 200 && x.status < 300) ? res() : rej(new Error('Storage said '+x.status));
+    x.onerror = () => rej(new Error('Connection dropped'));
+    x.send(blob);
+  });
+}
+async function putRetry(url, blob, onProg){
+  for(let i = 1; ; i++){
+    try{ return await putBlob(url, blob, onProg); }
+    catch(e){ if(i >= 4) throw e; onProg && onProg(0); await new Promise(r => setTimeout(r, 2000*i)); }
+  }
+}
+
+async function uploadProject(file){
+  const s = await fn({ action:'start_upload', kind:'project', size:file.size, name:file.name });
+  const n = s.urls.length, done = new Array(n).fill(0);
+  const tick = () => { const sent = done.reduce((a,b)=>a+b, 0); progress(`Uploading project <b>${Math.floor(sent/file.size*100)}%</b> · ${gb(sent)} of ${gb(file.size)} · keep this tab open`, sent/file.size*0.95); };
+  let next = 0;
+  async function worker(){
+    while(next < n){
+      const i = next++;
+      const blob = file.slice(i*s.partSize, Math.min(file.size, (i+1)*s.partSize));
+      await putRetry(s.urls[i], blob, b => { done[i] = b; tick(); });
+      done[i] = blob.size; tick();
+    }
+  }
+  try{ await Promise.all([worker(), worker(), worker()]); }
+  catch(e){ fn({ action:'abort_upload', key:s.key, uploadId:s.uploadId }).catch(()=>{}); throw e; }
+  progress('Putting the pieces together…', 0.96);
+  await fn({ action:'complete_upload', key:s.key, uploadId:s.uploadId, parts:n });
+  return s.key;
+}
+async function uploadAudio(file){
+  const s = await fn({ action:'start_upload', kind:'audio', size:file.size, name:file.name });
+  await putRetry(s.url, file, b => progress(`Uploading MP3 <b>${Math.floor(b/file.size*100)}%</b>`, 0.96 + 0.03*b/file.size));
+  return s.key;
+}
+
+async function pass(){
+  const note = $('fNote').value.trim();
+  if(!upFile) return toast('Add your project zip first.', 1);
+  if(!/\.zip$/i.test(upFile.name)) return toast('Project has to be a .zip.', 1);
+  if(!upAudio) return toast('Add the MP3 bounce too.', 1);
+  if(note.length < 3) return toast('Say what you added.', 1);
+  busy = true;
+  const btn = $('passBtn'); btn.disabled = true; btn.textContent = 'Uploading…';
+  window.onbeforeunload = () => 'Upload in progress';
+  try{
+    const pk = await uploadProject(upFile);
+    const ak = await uploadAudio(upAudio);
+    progress('Passing it on…', 0.99);
+    const r = await fn({ action:'pass', project_key:pk, audio_key:ak, note, credit: $('fCredit') ? $('fCredit').value : '' });
+    progress('<b>Done.</b> Pass '+pad(r.n)+' is in.', 1);
+    toast('Passed. Nice.');
+    busy = false; window.onbeforeunload = null;
+    await refresh();
+  }catch(e){
+    busy = false; window.onbeforeunload = null;
+    btn.disabled = false; btn.textContent = 'Try again →';
+    progress('<span style="color:var(--hot)">Upload failed: '+esc(e.message)+'</span>', null);
+    toast(e.message, 1);
+  }
+}
+
+/* ---------- lineup ---------- */
 function renderLineup(){
   $('lineCt').textContent = S.lineup.length ? S.lineup.length+' waiting' : '';
   const mod = isMod();
   if(!S.lineup.length){ $('lineup').innerHTML = `<div class="strip"><div class="body" style="color:var(--dim);font-size:12px">Nobody's waiting. Join below.</div></div>`; return; }
-  let eta = S.holder ? S.holder.due : now();
-  $('lineup').innerHTML = S.lineup.map((id,i)=>{
+  let eta = (S.holder && S.holder.login) ? T(S.holder.due) : now();
+  $('lineup').innerHTML = S.lineup.map((id, i) => {
+    const p = P(id) || {};
     const row = `<div class="strip ${i===0?'deck':''} ${id===me?'you':''}">
-      <div class="num">${String(i+1).padStart(2,'0')}</div>
-      <div class="body"><div class="who">${esc(nm(id))} ${twTag(id)} ${S.people[id]?.skips?'<span class="tag bad">'+S.people[id].skips+' skip</span>':''}</div>
-        <div class="meta"><span>${i===0?'On deck':'~'+stamp(eta)}</span></div></div>
-      ${mod?`<div class="acts">
-        <button data-a="up" data-i="${i}" title="Move up">↑</button>
-        <button data-a="down" data-i="${i}" title="Move down">↓</button>
-        <button class="kill" data-a="rm" data-i="${i}" title="Remove">✕</button></div>`:
-        (id===me?`<div class="acts"><button class="kill" data-a="leave" data-i="${i}">Leave</button></div>`:'')}
+      <div class="num">${pad(i+1)}</div>
+      <div class="body"><div class="who">${esc(nm(id))} ${twTag(id)} ${p.skips ? '<span class="tag bad">'+p.skips+' skip</span>' : ''}</div>
+        <div class="meta"><span>${i===0 ? 'On deck' : '~'+stamp(eta)}</span></div></div>
+      ${mod ? `<div class="acts">
+        <button data-a="up" data-id="${esc(id)}" title="Move up">↑</button>
+        <button data-a="down" data-id="${esc(id)}" title="Move down">↓</button>
+        <button class="kill" data-a="rm" data-id="${esc(id)}" title="Remove">✕</button></div>` :
+        (id === me ? `<div class="acts"><button class="kill" data-a="leave" data-id="${esc(id)}">Leave</button></div>` : '')}
     </div>`;
-    eta += S.hours*H; return row;
+    eta += S.settings.hours*H; return row;
   }).join('');
-  $('lineup').querySelectorAll('button[data-a]').forEach(b=>b.onclick=()=>{
-    const i=+b.dataset.i, a=b.dataset.a, L=S.lineup;
-    if(a==='up' && i>0) [L[i-1],L[i]]=[L[i],L[i-1]];
-    if(a==='down' && i<L.length-1) [L[i+1],L[i]]=[L[i],L[i+1]];
-    if(a==='rm'){ if(!confirmInline(b)) return; log(`Mod removed ${nm(L[i])} from the lineup.`,'bad'); L.splice(i,1); }
-    if(a==='leave'){ if(!confirmInline(b)) return; log(`${nm(L[i])} left the lineup.`); L.splice(i,1); }
-    save(); render();
+  $('lineup').querySelectorAll('button[data-a]').forEach(b => b.onclick = () => {
+    const id = b.dataset.id, a = b.dataset.a;
+    if(a === 'up') act('relay_mod_move', { p_login:id, p_dir:-1 });
+    if(a === 'down') act('relay_mod_move', { p_login:id, p_dir:1 });
+    if(a === 'rm'){ if(!confirmInline(b)) return; act('relay_mod_remove', { p_login:id }, 'Removed.'); }
+    if(a === 'leave'){ if(!confirmInline(b)) return; act('relay_leave', null, 'You left the lineup.'); }
   });
-}
-/* two-tap confirm, no browser popups */
-function confirmInline(btn){
-  if(btn.dataset.armed) return true;
-  btn.dataset.armed='1'; const old=btn.textContent; btn.textContent='Sure?';
-  setTimeout(()=>{ if(btn.isConnected){ delete btn.dataset.armed; btn.textContent=old; } },2500);
-  return false;
 }
 
 function renderJoin(){
-  const b=$('joinBox');
-  if(!me){ b.innerHTML = `<div class="join"><p><b>Want in?</b> Log in with Twitch and join the lineup. You'll get pinged in Discord when it's your turn.</p><button class="btn" id="jLogin">Log in with Twitch</button></div>`; $('jLogin').onclick=()=>$('loginPill').click(); return; }
-  const p=S.people[me];
-  if(p.skips>=2){ b.innerHTML = `<div class="join"><p>You hit 2 skips, so you're out of this relay. Talk to a mod.</p></div>`; return; }
-  if(S.holder?.id===me || S.lineup.includes(me)){ b.innerHTML=''; return; }
+  const b = $('joinBox');
+  if(!me){ b.innerHTML = `<div class="join"><p><b>Want in?</b> Log in with Twitch and join the lineup. Any Twitch account works. You'll get pinged in Discord when it's your turn.</p><button class="btn" id="jLogin">Log in with Twitch</button></div>`; $('jLogin').onclick = login; return; }
+  const p = P(me) || {};
+  if(p.skips >= 2){ b.innerHTML = `<div class="join"><p>You hit 2 skips, so you're out of this relay. Talk to a mod.</p></div>`; return; }
+  if((S.holder && S.holder.login === me) || S.lineup.includes(me)){ b.innerHTML = ''; return; }
+  if(b.querySelector('#jProd')) return; // don't wipe what they're typing
   b.innerHTML = `<div class="join"><p>You're not in the lineup. Join and you go to the back of the line.</p>
-    <div class="field" style="margin:0"><label>Producer name <span class="req">*</span></label><input type="text" id="jProd" maxlength="30" value="${esc(p.prod||'')}" placeholder="what you go by on the song"></div>
+    <div class="field" style="margin:0"><label>Producer name <span class="req">*</span></label><input type="text" id="jProd" maxlength="30" value="${esc(p.prod || '')}" placeholder="what you go by on the song"></div>
     <button class="btn" id="jBtn">Join the lineup</button></div>`;
-  $('jBtn').onclick=()=>{ const pn=$('jProd').value.trim(); if(pn.length<2) return toast('Put your producer name in.',1); p.prod=pn; S.lineup.push(me); log(`${nm(me)} joined the lineup.`); if(!S.holder) advance(); save(); render(); toast("You're in."); };
+  $('jBtn').onclick = () => { const pn = $('jProd').value.trim(); if(pn.length < 2) return toast('Put your producer name in.', 1); b.innerHTML = ''; act('relay_join', { p_name:pn }, "You're in."); };
 }
 
-let playing=null, au=new Audio();
-au.onended=()=>{ playing=null; renderHistory(); };
+/* ---------- versions ---------- */
+const au = new Audio(); let playing = null;
+au.onended = () => { playing = null; renderHistory(); };
 function renderHistory(){
-  const vs=[...S.versions].reverse(), mod=isMod();
-  const latestOk = vs.find(v=>v.status==='ok');
-  $('verCt').textContent = S.versions.filter(v=>v.status==='ok').length+' good';
-  $('history').innerHTML = vs.map(v=>{
-    const skip=v.status==='skip', rolled=v.status==='rolled';
-    const can = !!audioURLs[v.n];
+  const vs = [...S.versions].reverse(), mod = isMod();
+  const latestOk = vs.find(v => v.status === 'ok');
+  $('verCt').textContent = goodVersions().length+' good';
+  if(!vs.length){ $('history').innerHTML = `<div class="ver"><div class="bd" style="color:var(--dim);font-size:12px">No passes yet. The first person to hold the track uploads the starting project.</div></div>`; return; }
+  $('history').innerHTML = vs.map(v => {
+    const skip = v.status === 'skip', rolled = v.status === 'rolled';
     return `<div class="ver ${v===latestOk?'latest':''} ${skip||rolled?'skip':''}">
-      <div class="pn">${v.n?String(v.n).padStart(2,'0'):'✕'}</div>
+      <div class="pn">${v.n ? pad(v.n) : '✕'}</div>
       <div class="bd">
-        <div class="who">${esc(nm(v.by))} ${twTag(v.by)} ${v===latestOk?'<span class="tag ok">Latest</span>':''}${skip?'<span class="tag bad">Skipped</span>':''}${rolled?'<span class="tag bad">Rolled back</span>':''}</div>
+        <div class="who">${esc(v.credit || nm(v.login))} ${v.credit ? '' : twTag(v.login)} ${v===latestOk?'<span class="tag ok">Latest</span>':''}${skip?'<span class="tag bad">Skipped</span>':''}${rolled?'<span class="tag bad">Rolled back</span>':''}</div>
         <div class="note">${esc(v.note)}</div>
-        <div class="when">${stamp(v.at)}</div>
+        <div class="when">${stamp(T(v.at))}</div>
       </div>
       <div class="play">
-        ${skip||rolled?'':`<button class="pbtn ${playing===v.n?'on':''}" data-p="${v.n}" ${can?'':'disabled title="Preview plays once files are stored"'}>${playing===v.n?'■':'▶'}</button>`}
-        ${mod && v.status==='ok' && v!==latestOk ? `<button class="btn sm ghost" data-rb="${v.n}">Roll back here</button>`:''}
+        ${skip ? '' : `<button class="pbtn ${playing===v.n?'on':''}" data-p="${v.n}" ${v.has_audio?'':'disabled'} title="${me?'Play':'Log in to listen'}">${playing===v.n?'■':'▶'}</button>`}
+        ${mod && v.status==='ok' && v!==latestOk && v.has_project ? `<button class="btn sm ghost" data-rb="${v.n}">Roll back here</button>` : ''}
       </div>
     </div>`;
   }).join('');
-  $('history').querySelectorAll('[data-p]').forEach(b=>b.onclick=()=>{
-    const n=+b.dataset.p;
-    if(playing===n){ au.pause(); playing=null; } else { au.src=audioURLs[n]; au.play(); playing=n; }
-    renderHistory();
+  $('history').querySelectorAll('[data-p]').forEach(b => b.onclick = async () => {
+    const n = +b.dataset.p;
+    if(playing === n){ au.pause(); playing = null; return renderHistory(); }
+    if(!me) return toast('Log in with Twitch to listen.', 1);
+    try{ const r = await fn({ action:'preview', n }); au.src = r.url; await au.play(); playing = n; renderHistory(); }
+    catch(e){ toast(e.message, 1); }
   });
-  $('history').querySelectorAll('[data-rb]').forEach(b=>b.onclick=()=>{
-    if(!confirmInline(b)) return;
-    const n=+b.dataset.rb;
-    S.versions.forEach(v=>{ if(v.n>n && v.status==='ok') v.status='rolled'; });
-    log(`Mod rolled the track back to pass ${String(n).padStart(2,'0')}.`,'bad');
-    save(); render(); toast('Rolled back. Current holder works from pass '+String(n).padStart(2,'0')+'.');
-  });
+  $('history').querySelectorAll('[data-rb]').forEach(b => b.onclick = () => { if(!confirmInline(b)) return; act('relay_mod_rollback', { p_n:+b.dataset.rb }, 'Rolled back.'); });
 }
 
+/* ---------- mod tab ---------- */
 function renderMod(){
-  const on=isMod(); $('modWrap').classList.toggle('hide',!on); if(!on){ if(curTab==='mod') showTab('relay'); return; }
-  $('mHours').value=S.hours; $('mTitle').value=S.title;
-  $('mPause').textContent = S.paused?'Resume relay':'Pause relay';
-  $('mSkip').disabled = !S.holder; $('mExtend').disabled = !S.holder;
+  const on = isMod(); $('modWrap').classList.toggle('hide', !on);
+  if(!on){ if(curTab === 'mod') showTab('relay'); return; }
+  if(document.activeElement !== $('mHours')) $('mHours').value = S.settings.hours;
+  if(document.activeElement !== $('mTitle')) $('mTitle').value = S.settings.title;
+  $('mPause').textContent = S.settings.paused ? 'Resume relay' : 'Pause relay';
+  const has = !!(S.holder && S.holder.login);
+  $('mSkip').disabled = !has; $('mExtend').disabled = !has;
 }
+$('mSkip').onclick = function(){ if(!confirmInline(this)) return; act('relay_mod_skip', null, 'Skipped.'); };
+$('mExtend').onclick = () => act('relay_mod_extend', null, '+24h given.');
+$('mPause').onclick = () => act('relay_mod_pause', { p_pause: !S.settings.paused });
+$('mSave').onclick = () => act('relay_mod_settings', { p_hours: parseInt($('mHours').value) || null, p_title: $('mTitle').value }, 'Saved.');
+$('mAdd').onclick = () => { const n = $('mAddName').value.trim(); if(!n) return; $('mAddName').value = ''; act('relay_mod_add', { p_login:n }, 'Added.'); };
+$('mClear').onclick = () => { const n = $('mAddName').value.trim().toLowerCase().replace('@',''); if(!n) return toast('Type their Twitch name in the box first.', 1); act('relay_mod_reset_skips', { p_login:n }, 'Skips cleared.'); };
+$('mDl').onclick = () => download();
+$('mCors').onclick = async () => {
+  $('mOut').textContent = 'Connecting…';
+  try{ await fn({ action:'setup_cors' }); $('mOut').textContent = '✓ Storage connected. Uploads from this site are allowed now.'; }
+  catch(e){ $('mOut').textContent = '✕ '+e.message; }
+};
+
 function renderLog(){
-  $('log').innerHTML = S.log.slice(0,40).map(l=>`<div><time>${stamp(l.t)}</time><span class="${l.c}">${esc(l.m)}</span></div>`).join('') || '<div>Nothing yet.</div>';
+  $('log').innerHTML = S.log.slice(0, 60).map(l => `<div><time>${stamp(T(l.at))}</time><span class="${l.kind}">${esc(l.msg)}</span></div>`).join('') || '<div>Nothing yet.</div>';
 }
 
-/* ---------- mod actions ---------- */
-$('mSkip').onclick = function(){ if(!confirmInline(this)) return; skipHolder('skipped by a mod'); save(); render(); toast('Skipped.'); };
-$('mExtend').onclick = ()=>{ if(!S.holder) return; S.holder.due+=24*H; log(`Mod gave ${nm(S.holder.id)} +24h.`); save(); render(); toast('+24h given.'); };
-$('mPause').onclick = ()=>{
-  if(S.paused){ if(S.holder) S.holder.due += now()-S.pausedAt; S.paused=false; S.pausedAt=null; log('Relay resumed.','ok'); }
-  else { S.paused=true; S.pausedAt=now(); log('Relay paused by a mod. Clock stopped.','bad'); }
-  save(); render();
-};
-$('mSave').onclick = ()=>{
-  const h = Math.max(6,Math.min(168,parseInt($('mHours').value)||72));
-  if(h!==S.hours){ log(`Hold time set to ${h}h (applies from the next handoff).`); S.hours=h; }
-  const t=$('mTitle').value.trim(); if(t && t!==S.title){ S.title=t.toUpperCase(); log(`Track renamed to ${S.title}.`); }
-  save(); render(); toast('Saved.');
-};
-$('mAdd').onclick = ()=>{
-  const n=$('mAddName').value.trim(); if(!n) return;
-  const id=n.toLowerCase().replace(/[^a-z0-9_]/g,''); if(!id) return;
-  if(!S.people[id]) S.people[id]={name:n,skips:0,ontime:0,ext:0};
-  if(S.lineup.includes(id)||S.holder?.id===id) return toast('Already in.',1);
-  S.lineup.push(id); log(`Mod added ${nm(id)} to the lineup.`); if(!S.holder) advance();
-  $('mAddName').value=''; save(); render();
-};
-
-/* ---------- login (demo picker for now) ---------- */
-$('loginPill').onclick = ()=>{
-  if(!me){ $('viewAs').focus(); toast('Demo: pick who you are in the "View as" box. Real Twitch login comes with the database.'); return; }
-  $('profBox').classList.toggle('hide'); renderProf();
-};
+/* ---------- profile (producer name) ---------- */
 function renderProf(){
-  const b=$('profBox'); if(!me){ b.classList.add('hide'); return; } if(b.classList.contains('hide')) return;
-  const p=S.people[me];
-  b.innerHTML=`<div class="prof">
-    <div class="who">Logged in with Twitch as <b>@${esc(p.name)}</b></div>
-    <div class="field"><label>Producer name (what shows on the site and in the credits)</label><input type="text" id="pProd" maxlength="30" value="${esc(p.prod||'')}" placeholder="${esc(p.name)}"></div>
+  const b = $('profBox'); if(!me){ b.classList.add('hide'); return; } if(b.classList.contains('hide') || b.querySelector('#pProd')) return;
+  const p = P(me) || {};
+  b.innerHTML = `<div class="prof">
+    <div class="who">Logged in with Twitch as <b>@${esc(p.display || me)}</b></div>
+    <div class="field"><label>Producer name (what shows on the site and in the credits)</label><input type="text" id="pProd" maxlength="30" value="${esc(p.prod || '')}" placeholder="${esc(p.display || me)}"></div>
     <button class="btn" id="pSave">Save</button>
-    <button class="btn ghost" id="pClose">Close</button></div>`;
-  $('pSave').onclick=()=>{ const v=$('pProd').value.trim(); const old=nm(me); p.prod = v||null; if(nm(me)!==old) log(`${old} is now ${nm(me)}.`); save(); fillViewAs(); render(); b.classList.add('hide'); toast('Name saved.'); };
-  $('pClose').onclick=()=>b.classList.add('hide');
+    <button class="btn ghost" id="pOut">Log out</button></div>`;
+  $('pSave').onclick = async () => { const v = $('pProd').value.trim(); b.classList.add('hide'); b.innerHTML = ''; await act('relay_set_name', { p_name:v }, 'Name saved.'); };
+  $('pOut').onclick = logout;
 }
-function fillViewAs(){
-  $('viewAs').innerHTML = `<option value="">Logged out</option>`+Object.keys(S.people).map(id=>`<option value="${id}">@${esc(tw(id))}${S.mods.includes(tw(id))?' (mod)':''}</option>`).join('');
-  $('viewAs').value = me||'';
-}
-$('viewAs').onchange = e=>{ me=e.target.value||null; $('profBox').classList.add('hide'); try{ me?localStorage.setItem(KEY+'_me',me):localStorage.removeItem(KEY+'_me'); }catch(_){} render(); };
-$('ffBtn').onclick = ()=>{ skew+=12*H; try{localStorage.setItem(KEY+'_skew',skew);}catch(e){} tick(); render(); toast('Clock jumped +12h.'); };
-$('resetBtn').onclick = function(){ if(!confirmInline(this)) return; S=seed(); skew=0; try{localStorage.removeItem(KEY+'_skew');}catch(e){} save(); fillViewAs(); render(); toast('Demo reset.'); };
 
-/* ---------- update button: pull the newest build without a manual refresh ---------- */
+/* ---------- tabs + update ---------- */
 $('buildTag').textContent = BUILD;
-let curTab='relay';
-function showTab(t){ curTab=t; document.querySelectorAll('.tab').forEach(x=>x.classList.toggle('hide',x.id!=='t-'+t)); document.querySelectorAll('#tabs button').forEach(b=>b.classList.toggle('on',b.dataset.t===t)); }
-document.querySelectorAll('#tabs button').forEach(b=>b.onclick=()=>showTab(b.dataset.t));
-$('updBtn').onclick = ()=>{ const u=new URL(location.href); u.searchParams.set('v',Date.now()); location.replace(u); };
+let curTab = 'relay';
+function showTab(t){ curTab = t; document.querySelectorAll('.tab').forEach(x => x.classList.toggle('hide', x.id !== 't-'+t)); document.querySelectorAll('#tabs button').forEach(b => b.classList.toggle('on', b.dataset.t === t)); }
+document.querySelectorAll('#tabs button').forEach(b => b.onclick = () => showTab(b.dataset.t));
+$('updBtn').onclick = () => { if(busy) return toast('Wait for your upload to finish.', 1); const u = new URL(location.href); u.searchParams.set('v', Date.now()); location.replace(u); };
 
-load(); fillViewAs(); render();
-setInterval(tick,1000);
+/* ---------- start ---------- */
+(async function boot(){
+  if(!sb){ document.querySelector('.hero').insertAdjacentHTML('beforebegin', '<div class="banner">Not connected to the database. This only works on pr0cess.grexofficial.com/relay/.</div>'); return; }
+  const { data } = await sb.auth.getSession();
+  if(data.session){ try{ await rpc('relay_sync'); }catch(e){ toast(e.message, 1); } }
+  sb.auth.onAuthStateChange(async (ev) => { if(ev === 'SIGNED_IN'){ try{ await rpc('relay_sync'); }catch(_){} refresh(); } });
+  rpc('relay_tick').catch(()=>{});
+  await refresh();
+  setInterval(paintClock, 1000);
+  setInterval(() => { if(!busy && !document.hidden) refresh(); }, 20000);
+  document.addEventListener('visibilitychange', () => { if(!document.hidden && !busy) refresh(); });
+})();
+
 </script>
 </body>
 </html>
