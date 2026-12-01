@@ -205,6 +205,13 @@ input:focus,textarea:focus,select.in:focus{outline:none;border-color:var(--elect
 .foot button:hover{color:var(--text);border-color:var(--dim)}
 .hide{display:none!important}
 
+/* ---- producer names ---- */
+.tw{font-size:10.5px;color:var(--dimmer);font-weight:400;letter-spacing:.04em}
+.prof{border:1px solid var(--line);border-radius:3px;background:var(--panel);padding:16px;margin:-12px 0 24px;display:flex;gap:12px;align-items:flex-end;flex-wrap:wrap}
+.prof .field{flex:1 1 280px;margin:0}
+.prof .btn{width:auto;padding:11px 18px}
+.prof .who{font-size:11px;color:var(--dim);flex-basis:100%}
+.prof .who b{color:var(--text)}
 /* ---- v2 declutter layout ---- */
 .wrap{max-width:1180px;padding:22px 28px 90px}
 .mast{flex-wrap:nowrap;margin-bottom:28px}
@@ -247,6 +254,8 @@ input:focus,textarea:focus,select.in:focus{outline:none;border-color:var(--elect
       <span class="pill btnish" id="loginPill">LOG IN WITH TWITCH</span>
     </div>
   </header>
+
+  <div id="profBox" class="hide"></div>
 
   <section class="hero">
     <h1 id="trackTitle">UNTITLED COLLAB</h1>
@@ -297,7 +306,7 @@ input:focus,textarea:focus,select.in:focus{outline:none;border-color:var(--elect
         <div class="field"><label>Track title</label><input type="text" id="mTitle" maxlength="60"></div>
       </div>
       <div class="row">
-        <div class="field"><label>Add producer to lineup</label><input type="text" id="mAddName" placeholder="Twitch name" maxlength="30"></div>
+        <div class="field"><label>Add producer to lineup</label><input type="text" id="mAddName" placeholder="their Twitch name" maxlength="30"></div>
         <div class="field" style="flex:0 0 auto;display:flex;align-items:flex-end"><button class="btn sm" id="mAdd" style="padding:11px 16px">Add</button></div>
       </div>
       <button class="btn ghost" id="mSave">Save settings</button>
@@ -326,9 +335,9 @@ input:focus,textarea:focus,select.in:focus{outline:none;border-color:var(--elect
    THE RELAY — front end. DEMO MODE: all data lives in this browser only
    (localStorage). The database swap replaces the STORE section only.
    ========================================================================== */
-const BUILD = 'relay-v2-demo';
+const BUILD = 'relay-v3-demo';
 const H = 3600e3;
-const KEY = 'relay_demo_v2';
+const KEY = 'relay_demo_v3';
 
 /* ---------- STORE (demo) ---------- */
 function seed(){
@@ -375,7 +384,9 @@ const isMod = () => me && S.mods.map(x=>x.toLowerCase()).includes(S.people[me]?.
 /* ---------- helpers ---------- */
 const $ = id => document.getElementById(id);
 const esc = s => String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
-const nm = id => S.people[id]?.name || id;
+const nm = id => S.people[id]?.prod || S.people[id]?.name || id;          // producer name first
+const tw = id => S.people[id]?.name || id;                                   // twitch login
+const twTag = id => S.people[id]?.prod ? `<span class="tw">@${esc(tw(id))}</span>` : '';
 function fmtLeft(ms){
   const neg = ms<0; ms=Math.abs(ms);
   const h=Math.floor(ms/H), m=Math.floor(ms%H/60e3), s=Math.floor(ms%60e3/1e3);
@@ -435,7 +446,7 @@ function render(){
   $('ruleHours').textContent = S.hours+' hours';
   $('statPill').className = 'pill '+(S.paused?'paused':'live');
   $('statPill').textContent = S.paused?'PAUSED':'LIVE · PASS '+String(good.length+1).padStart(2,'0');
-  $('loginPill').textContent = me ? nm(me).toUpperCase()+(isMod()?' · MOD':'') : 'LOG IN WITH TWITCH';
+  $('loginPill').textContent = me ? nm(me).toUpperCase()+(isMod()?' · MOD':'')+' ✎' : 'LOG IN WITH TWITCH';
   renderHold(); renderMine(); renderLineup(); renderJoin(); renderHistory(); renderMod(); renderLog();
 }
 
@@ -449,7 +460,7 @@ function renderHold(){
     <div class="top">
       <div>
         <div class="lbl">${mine?'▶ It\'s on you':'▶ Holding the track'}</div>
-        <div class="name">${esc(nm(h.id))}</div>
+        <div class="name">${esc(nm(h.id))}</div>${twTag(h.id)?`<div class="sub" style="margin-top:2px">${twTag(h.id)}</div>`:''}
         <div class="sub">Got it ${ago(h.since)}${h.extended?' · +24h used':''}</div>
       </div>
       <div class="clock"><div class="t" id="clk">--:--:--</div><div class="s" id="clkS">left to pass it</div></div>
@@ -520,7 +531,7 @@ function renderLineup(){
   $('lineup').innerHTML = S.lineup.map((id,i)=>{
     const row = `<div class="strip ${i===0?'deck':''} ${id===me?'you':''}">
       <div class="num">${String(i+1).padStart(2,'0')}</div>
-      <div class="body"><div class="who">${esc(nm(id))} ${S.people[id]?.skips?'<span class="tag bad">'+S.people[id].skips+' skip</span>':''}</div>
+      <div class="body"><div class="who">${esc(nm(id))} ${twTag(id)} ${S.people[id]?.skips?'<span class="tag bad">'+S.people[id].skips+' skip</span>':''}</div>
         <div class="meta"><span>${i===0?'On deck':'~'+stamp(eta)}</span></div></div>
       ${mod?`<div class="acts">
         <button data-a="up" data-i="${i}" title="Move up">↑</button>
@@ -553,8 +564,10 @@ function renderJoin(){
   const p=S.people[me];
   if(p.skips>=2){ b.innerHTML = `<div class="join"><p>You hit 2 skips, so you're out of this relay. Talk to a mod.</p></div>`; return; }
   if(S.holder?.id===me || S.lineup.includes(me)){ b.innerHTML=''; return; }
-  b.innerHTML = `<div class="join"><p>You're not in the lineup. Join and you go to the back of the line.</p><button class="btn" id="jBtn">Join the lineup</button></div>`;
-  $('jBtn').onclick=()=>{ S.lineup.push(me); log(`${nm(me)} joined the lineup.`); if(!S.holder) advance(); save(); render(); toast("You're in."); };
+  b.innerHTML = `<div class="join"><p>You're not in the lineup. Join and you go to the back of the line.</p>
+    <div class="field" style="margin:0"><label>Producer name <span class="req">*</span></label><input type="text" id="jProd" maxlength="30" value="${esc(p.prod||'')}" placeholder="what you go by on the song"></div>
+    <button class="btn" id="jBtn">Join the lineup</button></div>`;
+  $('jBtn').onclick=()=>{ const pn=$('jProd').value.trim(); if(pn.length<2) return toast('Put your producer name in.',1); p.prod=pn; S.lineup.push(me); log(`${nm(me)} joined the lineup.`); if(!S.holder) advance(); save(); render(); toast("You're in."); };
 }
 
 let playing=null, au=new Audio();
@@ -569,7 +582,7 @@ function renderHistory(){
     return `<div class="ver ${v===latestOk?'latest':''} ${skip||rolled?'skip':''}">
       <div class="pn">${v.n?String(v.n).padStart(2,'0'):'✕'}</div>
       <div class="bd">
-        <div class="who">${esc(nm(v.by))} ${v===latestOk?'<span class="tag ok">Latest</span>':''}${skip?'<span class="tag bad">Skipped</span>':''}${rolled?'<span class="tag bad">Rolled back</span>':''}</div>
+        <div class="who">${esc(nm(v.by))} ${twTag(v.by)} ${v===latestOk?'<span class="tag ok">Latest</span>':''}${skip?'<span class="tag bad">Skipped</span>':''}${rolled?'<span class="tag bad">Rolled back</span>':''}</div>
         <div class="note">${esc(v.note)}</div>
         <div class="when">${stamp(v.at)}</div>
       </div>
@@ -627,12 +640,26 @@ $('mAdd').onclick = ()=>{
 };
 
 /* ---------- login (demo picker for now) ---------- */
-$('loginPill').onclick = ()=>{ $('viewAs').focus(); toast('Demo: pick who you are in the "View as" box. Real Twitch login comes with the database.'); };
+$('loginPill').onclick = ()=>{
+  if(!me){ $('viewAs').focus(); toast('Demo: pick who you are in the "View as" box. Real Twitch login comes with the database.'); return; }
+  $('profBox').classList.toggle('hide'); renderProf();
+};
+function renderProf(){
+  const b=$('profBox'); if(!me){ b.classList.add('hide'); return; } if(b.classList.contains('hide')) return;
+  const p=S.people[me];
+  b.innerHTML=`<div class="prof">
+    <div class="who">Logged in with Twitch as <b>@${esc(p.name)}</b></div>
+    <div class="field"><label>Producer name (what shows on the site and in the credits)</label><input type="text" id="pProd" maxlength="30" value="${esc(p.prod||'')}" placeholder="${esc(p.name)}"></div>
+    <button class="btn" id="pSave">Save</button>
+    <button class="btn ghost" id="pClose">Close</button></div>`;
+  $('pSave').onclick=()=>{ const v=$('pProd').value.trim(); const old=nm(me); p.prod = v||null; if(nm(me)!==old) log(`${old} is now ${nm(me)}.`); save(); fillViewAs(); render(); b.classList.add('hide'); toast('Name saved.'); };
+  $('pClose').onclick=()=>b.classList.add('hide');
+}
 function fillViewAs(){
-  $('viewAs').innerHTML = `<option value="">Logged out</option>`+Object.keys(S.people).map(id=>`<option value="${id}">${esc(nm(id))}${S.mods.includes(nm(id))?' (mod)':''}</option>`).join('');
+  $('viewAs').innerHTML = `<option value="">Logged out</option>`+Object.keys(S.people).map(id=>`<option value="${id}">@${esc(tw(id))}${S.mods.includes(tw(id))?' (mod)':''}</option>`).join('');
   $('viewAs').value = me||'';
 }
-$('viewAs').onchange = e=>{ me=e.target.value||null; try{ me?localStorage.setItem(KEY+'_me',me):localStorage.removeItem(KEY+'_me'); }catch(_){} render(); };
+$('viewAs').onchange = e=>{ me=e.target.value||null; $('profBox').classList.add('hide'); try{ me?localStorage.setItem(KEY+'_me',me):localStorage.removeItem(KEY+'_me'); }catch(_){} render(); };
 $('ffBtn').onclick = ()=>{ skew+=12*H; try{localStorage.setItem(KEY+'_skew',skew);}catch(e){} tick(); render(); toast('Clock jumped +12h.'); };
 $('resetBtn').onclick = function(){ if(!confirmInline(this)) return; S=seed(); skew=0; try{localStorage.removeItem(KEY+'_skew');}catch(e){} save(); fillViewAs(); render(); toast('Demo reset.'); };
 
