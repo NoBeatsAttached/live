@@ -204,6 +204,31 @@ input:focus,textarea:focus,select.in:focus{outline:none;border-color:var(--elect
 .foot button{font-size:10.5px;letter-spacing:.14em;text-transform:uppercase;color:var(--dim);border:1px solid var(--line);padding:5px 10px;border-radius:2px}
 .foot button:hover{color:var(--text);border-color:var(--dim)}
 .hide{display:none!important}
+
+/* ---- v2 declutter layout ---- */
+.wrap{max-width:1180px;padding:22px 28px 90px}
+.mast{flex-wrap:nowrap;margin-bottom:28px}
+.tabs{display:flex;gap:2px;flex:1;justify-content:center}
+.tabs button{font-size:10.5px;letter-spacing:.18em;text-transform:uppercase;color:var(--dim);padding:7px 14px;border-radius:2px}
+.tabs button:hover{color:var(--text)}
+.tabs button.on{color:#fff;box-shadow:inset 0 -2px 0 var(--electric)}
+.hero{margin-bottom:22px}
+.hero h1{font-family:'Code','JetBrains Mono',monospace;font-weight:400;font-size:40px;letter-spacing:.08em;line-height:1.1;text-transform:uppercase}
+.metaline{display:flex;gap:22px;margin-top:8px;font-size:11px;letter-spacing:.14em;text-transform:uppercase;color:var(--dimmer)}
+.metaline b{color:var(--dim);font-weight:700}
+.cols{display:grid;grid-template-columns:minmax(0,1fr) 320px;gap:28px;align-items:start}
+.main .seclabel{margin-top:30px}
+.side .strip .body{padding:9px 12px}
+.side .strip .num{flex-basis:36px}
+.side .join{flex-direction:column;align-items:stretch;gap:10px;padding:14px}
+.side .join p{flex:none}
+.side .join .btn{width:100%}
+.tab{min-height:300px}
+.mod{background:var(--panel);border-color:var(--line)}
+.demo{position:fixed;left:14px;bottom:14px;z-index:50;margin:0;padding:6px 8px;gap:6px;opacity:.55;transition:opacity .2s;background:var(--panel-2)}
+.demo:hover{opacity:1}
+.demo select{padding:4px 6px;font-size:11px}
+.foot{margin-top:50px}
 </style>
 </head>
 <body>
@@ -211,59 +236,57 @@ input:focus,textarea:focus,select.in:focus{outline:none;border-color:var(--elect
 
   <header class="mast">
     <div class="brand">PR<span class="z">0</span>CESS_LIVE <span class="dv">//</span> THE RELAY</div>
+    <nav class="tabs" id="tabs">
+      <button data-t="relay" class="on">Relay</button>
+      <button data-t="rules">Rules</button>
+      <button data-t="log">Activity</button>
+      <button data-t="mod" id="modWrap" class="hide">Mod</button>
+    </nav>
     <div class="mastr">
       <span class="pill live" id="statPill">LIVE</span>
       <span class="pill btnish" id="loginPill">LOG IN WITH TWITCH</span>
     </div>
   </header>
 
-  <!-- DEMO CONTROLS: goes away once the database is wired up -->
-  <div class="demo" id="demoBar">
-    <b>Demo mode</b>
-    <span>View as</span>
-    <select id="viewAs"></select>
-    <span class="sp"></span>
-    <button id="ffBtn" title="Jump the clock forward 12 hours">+12H</button>
-    <button id="resetBtn">Reset demo</button>
-  </div>
-
-  <section class="track">
-    <div class="k">Community mega-collab · started on stream</div>
+  <section class="hero">
     <h1 id="trackTitle">UNTITLED COLLAB</h1>
-    <div class="stats">
-      <div><b id="stPass">0</b><span>Passes</span></div>
-      <div><b id="stPeople">0</b><span>Producers</span></div>
-      <div><b id="stLine">0</b><span>In lineup</span></div>
-      <div><b id="stDays">0</b><span>Days running</span></div>
-    </div>
+    <div class="metaline"><span><b id="stPass">0</b> passes</span><span><b id="stPeople">0</b> producers</span><span><b id="stLine">0</b> waiting</span><span>day <b id="stDays">0</b></span></div>
   </section>
 
-  <div class="seclabel">Now holding</div>
-  <div id="holdBox"></div>
-  <div id="myBox"></div>
+  <div class="tab" id="t-relay">
+    <div class="cols">
+      <div class="main">
+        <div id="holdBox"></div>
+        <div id="myBox"></div>
+        <div class="seclabel">Versions <span class="ct" id="verCt"></span></div>
+        <div class="rack" id="history"></div>
+      </div>
+      <aside class="side">
+        <div class="seclabel" style="margin-top:0">Lineup <span class="ct" id="lineCt"></span></div>
+        <div class="rack" id="lineup"></div>
+        <div id="joinBox" style="margin-top:10px"></div>
+      </aside>
+    </div>
+  </div>
 
-  <div class="seclabel">Lineup <span class="ct" id="lineCt"></span></div>
-  <div class="rack" id="lineup"></div>
-  <div id="joinBox" style="margin-top:8px"></div>
+  <div class="tab hide" id="t-rules">
+    <ul class="rules">
+      <li><span>01</span><div>You get <b id="ruleHours">72 hours</b>. The clock starts the second the track lands on you. Run out and you get <b>skipped</b>: the track moves on without your changes.</div></li>
+      <li><span>02</span><div>One <b>+24h extension</b> per turn. Ask for it before your time's up, not after.</div></li>
+      <li><span>03</span><div><b>Add, don't delete.</b> Mute someone's part if it's in your way. Never remove it.</div></li>
+      <li><span>04</span><div>Upload a <b>Collect All and Save</b> project (zipped) plus an <b>MP3 bounce</b> of the full track as it stands.</div></li>
+      <li><span>05</span><div><b>Freeze or resample anything third-party.</b> The next person might not own your plugins.</div></li>
+      <li><span>06</span><div>Leave a note saying what you added. That's your credit.</div></li>
+      <li><span>07</span><div>Two skips and you're out of the lineup.</div></li>
+    </ul>
+  </div>
 
-  <div class="seclabel">Versions <span class="ct" id="verCt"></span></div>
-  <div class="rack" id="history"></div>
+  <div class="tab hide" id="t-log">
+    <div class="log" id="log"></div>
+  </div>
 
-  <div class="seclabel">The rules</div>
-  <ul class="rules">
-    <li><span>01</span><div>You get <b id="ruleHours">48 hours</b>. The clock starts the second the track lands on you. Run out and you get <b>skipped</b>: the track moves on without your changes.</div></li>
-    <li><span>02</span><div>One <b>+24h extension</b> per turn. Ask for it before your time's up, not after.</div></li>
-    <li><span>03</span><div><b>Add, don't delete.</b> Mute someone's part if it's in your way. Never remove it.</div></li>
-    <li><span>04</span><div>Upload a <b>Collect All and Save</b> project (zipped) plus an <b>MP3 bounce</b> of the full track as it stands.</div></li>
-    <li><span>05</span><div><b>Freeze or resample anything third-party.</b> The next person might not own your plugins.</div></li>
-    <li><span>06</span><div>Leave a note saying what you added. That's your credit.</div></li>
-    <li><span>07</span><div>Two skips and you're out of the lineup.</div></li>
-  </ul>
-
-  <div id="modWrap" class="hide">
-    <div class="seclabel">Mod panel</div>
+  <div class="tab hide" id="t-mod">
     <div class="mod">
-      <h3>■ Mod controls</h3>
       <div class="grid">
         <button class="btn hot" id="mSkip">Skip current holder</button>
         <button class="btn ghost" id="mPause">Pause relay</button>
@@ -277,18 +300,23 @@ input:focus,textarea:focus,select.in:focus{outline:none;border-color:var(--elect
         <div class="field"><label>Add producer to lineup</label><input type="text" id="mAddName" placeholder="Twitch name" maxlength="30"></div>
         <div class="field" style="flex:0 0 auto;display:flex;align-items:flex-end"><button class="btn sm" id="mAdd" style="padding:11px 16px">Add</button></div>
       </div>
-      <button class="btn ghost" id="mSave" style="margin-top:2px">Save settings</button>
-      <div class="sub">Lineup and version rollback are on each row above.</div>
+      <button class="btn ghost" id="mSave">Save settings</button>
+      <div class="hint">Reorder or kick people from the lineup with the buttons on their row. Roll back from the version list.</div>
     </div>
   </div>
 
-  <div class="seclabel">Activity</div>
-  <div class="log" id="log"></div>
-
   <div class="foot">
-    <span>PR0CESS_LIVE // THE RELAY · <span id="buildTag"></span></span>
+    <span id="buildTag"></span>
     <button id="updBtn">↻ Update</button>
   </div>
+</div>
+
+<!-- DEMO CONTROLS: removed once the database is wired up -->
+<div class="demo" id="demoBar">
+  <b>Demo</b>
+  <select id="viewAs"></select>
+  <button id="ffBtn" title="Jump the clock forward 12 hours">+12H</button>
+  <button id="resetBtn">Reset</button>
 </div>
 
 <div class="toast" id="toast"></div>
@@ -298,15 +326,15 @@ input:focus,textarea:focus,select.in:focus{outline:none;border-color:var(--elect
    THE RELAY — front end. DEMO MODE: all data lives in this browser only
    (localStorage). The database swap replaces the STORE section only.
    ========================================================================== */
-const BUILD = 'relay-v1-demo';
+const BUILD = 'relay-v2-demo';
 const H = 3600e3;
-const KEY = 'relay_demo_v1';
+const KEY = 'relay_demo_v2';
 
 /* ---------- STORE (demo) ---------- */
 function seed(){
   const now = Date.now();
   const st = {
-    title:'UNTITLED COLLAB', hours:48, paused:false, pausedAt:null,
+    title:'UNTITLED COLLAB', hours:72, paused:false, pausedAt:null,
     startedAt: now - 1.6*24*H,
     mods:['NoBeatsAttached','GREXBEATZ'],
     people:{
@@ -319,7 +347,7 @@ function seed(){
       nobeatsattached:{name:'NoBeatsAttached', skips:0, ontime:0, ext:0},
       grexbeatz:{name:'GREXBEATZ', skips:0, ontime:0, ext:0}
     },
-    holder:{id:'noose', since: now - 30*H, due: now + 18*H, extended:false},
+    holder:{id:'noose', since: now - 30*H, due: now + 42*H, extended:false},
     lineup:['yami','perses','shvllow'],
     versions:[
       {n:1, by:'raftyr', note:'The loop that started it. Chopped soul sample, 88 BPM.', at: now - 1.6*24*H, file:'collab_p1.zip', size:62e6, audio:null, status:'ok'},
@@ -422,7 +450,7 @@ function renderHold(){
       <div>
         <div class="lbl">${mine?'▶ It\'s on you':'▶ Holding the track'}</div>
         <div class="name">${esc(nm(h.id))}</div>
-        <div class="sub">Got it ${ago(h.since)}${h.extended?' · extended +24h':''} ${record(h.id)}</div>
+        <div class="sub">Got it ${ago(h.since)}${h.extended?' · +24h used':''}</div>
       </div>
       <div class="clock"><div class="t" id="clk">--:--:--</div><div class="s" id="clkS">left to pass it</div></div>
     </div>
@@ -492,8 +520,8 @@ function renderLineup(){
   $('lineup').innerHTML = S.lineup.map((id,i)=>{
     const row = `<div class="strip ${i===0?'deck':''} ${id===me?'you':''}">
       <div class="num">${String(i+1).padStart(2,'0')}</div>
-      <div class="body"><div class="who">${esc(nm(id))} ${record(id)}</div>
-        <div class="meta"><span>${i===0?'On deck · ':''}gets it by ~${stamp(eta)}</span></div></div>
+      <div class="body"><div class="who">${esc(nm(id))} ${S.people[id]?.skips?'<span class="tag bad">'+S.people[id].skips+' skip</span>':''}</div>
+        <div class="meta"><span>${i===0?'On deck':'~'+stamp(eta)}</span></div></div>
       ${mod?`<div class="acts">
         <button data-a="up" data-i="${i}" title="Move up">↑</button>
         <button data-a="down" data-i="${i}" title="Move down">↓</button>
@@ -543,7 +571,7 @@ function renderHistory(){
       <div class="bd">
         <div class="who">${esc(nm(v.by))} ${v===latestOk?'<span class="tag ok">Latest</span>':''}${skip?'<span class="tag bad">Skipped</span>':''}${rolled?'<span class="tag bad">Rolled back</span>':''}</div>
         <div class="note">${esc(v.note)}</div>
-        <div class="when">${stamp(v.at)}${v.size?' · '+mb(v.size):''}</div>
+        <div class="when">${stamp(v.at)}</div>
       </div>
       <div class="play">
         ${skip||rolled?'':`<button class="pbtn ${playing===v.n?'on':''}" data-p="${v.n}" ${can?'':'disabled title="Preview plays once files are stored"'}>${playing===v.n?'■':'▶'}</button>`}
@@ -566,7 +594,7 @@ function renderHistory(){
 }
 
 function renderMod(){
-  const on=isMod(); $('modWrap').classList.toggle('hide',!on); if(!on) return;
+  const on=isMod(); $('modWrap').classList.toggle('hide',!on); if(!on){ if(curTab==='mod') showTab('relay'); return; }
   $('mHours').value=S.hours; $('mTitle').value=S.title;
   $('mPause').textContent = S.paused?'Resume relay':'Pause relay';
   $('mSkip').disabled = !S.holder; $('mExtend').disabled = !S.holder;
@@ -584,7 +612,7 @@ $('mPause').onclick = ()=>{
   save(); render();
 };
 $('mSave').onclick = ()=>{
-  const h = Math.max(6,Math.min(168,parseInt($('mHours').value)||48));
+  const h = Math.max(6,Math.min(168,parseInt($('mHours').value)||72));
   if(h!==S.hours){ log(`Hold time set to ${h}h (applies from the next handoff).`); S.hours=h; }
   const t=$('mTitle').value.trim(); if(t && t!==S.title){ S.title=t.toUpperCase(); log(`Track renamed to ${S.title}.`); }
   save(); render(); toast('Saved.');
@@ -610,6 +638,9 @@ $('resetBtn').onclick = function(){ if(!confirmInline(this)) return; S=seed(); s
 
 /* ---------- update button: pull the newest build without a manual refresh ---------- */
 $('buildTag').textContent = BUILD;
+let curTab='relay';
+function showTab(t){ curTab=t; document.querySelectorAll('.tab').forEach(x=>x.classList.toggle('hide',x.id!=='t-'+t)); document.querySelectorAll('#tabs button').forEach(b=>b.classList.toggle('on',b.dataset.t===t)); }
+document.querySelectorAll('#tabs button').forEach(b=>b.onclick=()=>showTab(b.dataset.t));
 $('updBtn').onclick = ()=>{ const u=new URL(location.href); u.searchParams.set('v',Date.now()); location.replace(u); };
 
 load(); fillViewAs(); render();
