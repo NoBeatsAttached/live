@@ -96,7 +96,7 @@ function params(){
   return q;
 }
 function num(v,d,lo,hi){ var n=parseFloat(v); if(!isFinite(n)) return d; return Math.min(hi,Math.max(lo,n)); }
-var DEF={ch:"grexbeatz",max:12,fade:0,hide:"nightbot,streamelements,streamlabs,moobot,fossabot,wizebot,sery_bot",cmds:0,cards:0,bg:55,scale:1,dir:"up",tags:1,colors:1,demo:0};
+var DEF={ch:"grexbeatz",max:12,fade:45,hide:"nightbot,streamelements,streamlabs,moobot,fossabot,wizebot,sery_bot",cmds:0,cards:0,bg:55,scale:1,dir:"up",tags:1,colors:1,demo:0};
 function cfgFrom(q){
   return {
     ch:String(q.ch||DEF.ch).toLowerCase().replace(/[^a-z0-9_]/g,"").slice(0,25)||DEF.ch,
@@ -250,9 +250,18 @@ function overlay(){
   }
   function add(el){
     if(C.dir==="down") feed.insertBefore(el,feed.firstChild); else feed.appendChild(el);
+    el.setAttribute("data-t",Date.now());
     trim();
-    if(C.fade>0) setTimeout(function(){ el.classList.add("out"); setTimeout(function(){ if(el.parentNode) el.parentNode.removeChild(el); },650); },C.fade*1000);
   }
+  /* fade check runs on a clock, so changing the fade time also clears messages already up */
+  setInterval(function(){
+    if(!(C.fade>0)) return;
+    var cut=Date.now()-C.fade*1000;
+    [].slice.call(feed.children).forEach(function(el){
+      if(el.classList.contains("out")) return;
+      if(+el.getAttribute("data-t")<cut){ el.classList.add("out"); setTimeout(function(){ if(el.parentNode) el.parentNode.removeChild(el); },650); }
+    });
+  },500);
   function show(msg){
     var t=msg.tags, login=(msg.prefix.split("!")[0]||"").toLowerCase();
     var text=msg.params[1]||"";
