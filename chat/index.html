@@ -1,0 +1,310 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width,initial-scale=1" />
+<title>PR0CESS_LIVE // CHAT</title>
+<link rel="preconnect" href="https://fonts.googleapis.com" />
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+<link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;700&display=swap" rel="stylesheet" />
+<style>
+:root{
+  --void:#050506; --panel:#0B0C0F; --panel2:#121419;
+  --line:#212429; --line2:#2E3238;
+  --text:#EDEDEB; --dim:#B4B9BF; --dimmer:#676C74;
+  --acc:#3A93D6; --hot:#D8455F;
+  --s:1;
+}
+*{margin:0;padding:0;box-sizing:border-box}
+html,body{font-family:'JetBrains Mono',ui-monospace,monospace;-webkit-font-smoothing:antialiased}
+
+/* ============ OVERLAY ============ */
+body.ov{background:transparent;overflow:hidden;height:100vh}
+#feed{position:fixed;left:0;right:0;bottom:0;padding:calc(14px*var(--s));
+  display:flex;flex-direction:column;justify-content:flex-end;gap:calc(6px*var(--s));
+  max-height:100vh;overflow:hidden}
+body[data-dir="down"] #feed{top:0;bottom:auto;justify-content:flex-start;flex-direction:column}
+.m{font-size:calc(17px*var(--s));line-height:1.4;color:var(--text);
+  text-shadow:0 1px 2px rgba(0,0,0,.95),0 0 10px rgba(0,0,0,.75);
+  overflow-wrap:anywhere;animation:in .28s ease-out both;transition:opacity .6s ease,transform .6s ease}
+body.cards .m{background:rgba(5,5,6,var(--bg));border-left:2px solid var(--line2);
+  padding:calc(7px*var(--s)) calc(12px*var(--s));text-shadow:none}
+body.cards .m.hl{border-left-color:var(--acc)}
+.m.out{opacity:0;transform:translateX(-14px)}
+@keyframes in{from{opacity:0;transform:translateY(8px)}to{opacity:1;transform:none}}
+.n{font-weight:700;margin-right:.55em;white-space:nowrap}
+.n::after{content:":";color:var(--dimmer);font-weight:400}
+.m.me .n::after{content:""}
+.m.me .t{font-style:italic}
+.tag{display:inline-block;font-size:.6em;font-weight:700;letter-spacing:.12em;padding:.15em .4em;
+  margin-right:.5em;vertical-align:.18em;border:1px solid currentColor;line-height:1.2}
+.tag.b{color:var(--hot)} .tag.mod{color:var(--acc)} .tag.vip{color:#C58BE8} .tag.sub{color:var(--dim)}
+.e{height:1.6em;vertical-align:middle;margin:-.35em .08em}
+.m.hl .t{color:#fff}
+.m.notice{color:var(--dim);font-size:calc(14px*var(--s))}
+.m.notice b{color:var(--acc)}
+
+/* ============ SETUP PAGE ============ */
+body.setup{background:var(--void);color:var(--text);min-height:100vh}
+.wrap{max-width:980px;margin:0 auto;padding:28px 18px 60px;display:grid;gap:18px}
+h1{font-size:14px;letter-spacing:.32em;font-weight:500;color:var(--dim)}
+h1 b{color:#fff;font-weight:700}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:10px}
+label.f{display:flex;flex-direction:column;gap:6px;font-size:11px;letter-spacing:.14em;text-transform:uppercase;color:var(--dimmer)}
+label.f input[type=text],label.f input[type=number],label.f select{background:var(--panel);border:1px solid var(--line2);color:var(--text);
+  font:inherit;font-size:14px;letter-spacing:0;text-transform:none;padding:10px;min-width:0}
+label.c{display:flex;align-items:center;gap:10px;font-size:13px;color:var(--dim);background:var(--panel);border:1px solid var(--line2);padding:10px;cursor:pointer}
+label.c input{width:18px;height:18px;accent-color:var(--acc)}
+.pv{position:relative;height:420px;border:1px solid var(--line);overflow:hidden;
+  background:repeating-conic-gradient(#16181c 0 25%,#1d2025 0 50%) 0 0/24px 24px}
+.pv iframe{position:absolute;inset:0;width:100%;height:100%;border:0;background:transparent}
+.row{display:flex;gap:8px;flex-wrap:wrap}
+.row input{flex:1;min-width:0;background:var(--panel);border:1px solid var(--line2);color:var(--dim);font:inherit;font-size:12px;padding:10px}
+button{font:inherit;font-size:13px;color:#fff;background:var(--panel2);border:1px solid var(--line2);padding:10px 14px;cursor:pointer}
+button:hover{border-color:var(--acc)}
+.hint{font-size:12px;color:var(--dimmer);line-height:1.6}
+.hint b{color:var(--dim)}
+</style>
+</head>
+<body>
+<script>
+(function(){
+"use strict";
+var IS_OV = location.hash.indexOf("overlay")>-1;
+
+/* ---------- settings from the link ---------- */
+function params(){
+  var q={}; location.search.replace(/^\?/,"").split("&").forEach(function(kv){
+    if(!kv) return; var i=kv.indexOf("="); var k=i<0?kv:kv.slice(0,i), v=i<0?"":kv.slice(i+1);
+    try{ q[decodeURIComponent(k)]=decodeURIComponent(v.replace(/\+/g," ")); }catch(e){} });
+  return q;
+}
+function num(v,d,lo,hi){ var n=parseFloat(v); if(!isFinite(n)) return d; return Math.min(hi,Math.max(lo,n)); }
+var DEF={ch:"grexbeatz",max:12,fade:0,hide:"nightbot,streamelements,streamlabs,moobot,fossabot,wizebot,sery_bot",cmds:0,cards:0,bg:55,scale:1,dir:"up",tags:1,colors:1,demo:0};
+function cfgFrom(q){
+  return {
+    ch:String(q.ch||DEF.ch).toLowerCase().replace(/[^a-z0-9_]/g,"").slice(0,25)||DEF.ch,
+    max:Math.round(num(q.max,DEF.max,1,50)),
+    fade:Math.round(num(q.fade,DEF.fade,0,600)),
+    hide:(q.hide!=null?q.hide:DEF.hide).toLowerCase().split(/[,\s]+/).filter(Boolean),
+    cmds:q.cmds==="1"?1:0,
+    cards:q.cards==="1"?1:0,
+    bg:Math.round(num(q.bg,DEF.bg,0,100)),
+    scale:num(q.scale,DEF.scale,.5,3),
+    dir:q.dir==="down"?"down":"up",
+    tags:q.tags==="0"?0:1,
+    colors:q.colors==="0"?0:1,
+    demo:q.demo==="1"?1:0
+  };
+}
+
+/* ---------- helpers ---------- */
+function esc(s){ return String(s).replace(/[&<>"']/g,function(c){return {"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c];}); }
+function unesc(v){ return (v||"").replace(/\\s/g," ").replace(/\\:/g,";").replace(/\\r/g,"").replace(/\\n/g,"").replace(/\\\\/g,"\\"); }
+/* Twitch's default colors for people who never picked one */
+var DEFCOL=["#FF4A4A","#3A93D6","#2ECC71","#B22222","#FF7F50","#9ACD32","#FF4500","#2E8B57","#DAA520","#D2691E","#5F9EA0","#1E90FF","#FF69B4","#8A2BE2","#00FF7F"];
+function nameColor(c,login){
+  if(c && /^#[0-9a-fA-F]{6}$/.test(c)){
+    /* lift colors that would vanish on a dark stream */
+    var n=parseInt(c.slice(1),16), r=n>>16&255, g=n>>8&255, b=n&255;
+    var l=(0.2126*r+0.7152*g+0.0722*b);
+    if(l<90){ var k=(90-l)/255+.35; r=Math.round(r+(255-r)*k); g=Math.round(g+(255-g)*k); b=Math.round(b+(255-b)*k); return "rgb("+r+","+g+","+b+")"; }
+    return c;
+  }
+  var h=0; for(var i=0;i<login.length;i++) h=(h*31+login.charCodeAt(i))>>>0;
+  return DEFCOL[h%DEFCOL.length];
+}
+
+/* ---------- IRC parsing ---------- */
+function parse(line){
+  var m={tags:{},prefix:"",cmd:"",params:[]}, i=0;
+  if(line[0]==="@"){ var sp=line.indexOf(" "); line.slice(1,sp).split(";").forEach(function(t){ var e=t.indexOf("="); m.tags[e<0?t:t.slice(0,e)]=e<0?"":unesc(t.slice(e+1)); }); line=line.slice(sp+1); }
+  if(line[0]===":"){ var sp2=line.indexOf(" "); m.prefix=line.slice(1,sp2); line=line.slice(sp2+1); }
+  var tr=line.indexOf(" :"), head=tr<0?line:line.slice(0,tr), tail=tr<0?null:line.slice(tr+2);
+  var parts=head.split(" ").filter(Boolean); m.cmd=parts.shift()||""; m.params=parts; if(tail!==null) m.params.push(tail);
+  return m;
+}
+/* Twitch emote positions count unicode code points, not JS string units */
+function renderText(text,emotes){
+  var cps=Array.from(text), marks=[];
+  if(emotes){ emotes.split("/").forEach(function(group){
+    var c=group.indexOf(":"); if(c<0) return; var id=group.slice(0,c);
+    if(!/^[A-Za-z0-9_]+$/.test(id)) return;
+    group.slice(c+1).split(",").forEach(function(r){ var ab=r.split("-"); var a=+ab[0], b=+ab[1];
+      if(isFinite(a)&&isFinite(b)&&b>=a&&b<cps.length) marks.push([a,b,id]); });
+  }); }
+  marks.sort(function(x,y){return x[0]-y[0];});
+  var out="", pos=0;
+  marks.forEach(function(k){
+    if(k[0]<pos) return;
+    out+=esc(cps.slice(pos,k[0]).join(""));
+    var name=cps.slice(k[0],k[1]+1).join("");
+    out+='<img class="e" alt="'+esc(name)+'" src="https://static-cdn.jtvnw.net/emoticons/v2/'+k[2]+'/default/dark/2.0">';
+    pos=k[1]+1;
+  });
+  return out+esc(cps.slice(pos).join(""));
+}
+
+/* ================= OVERLAY ================= */
+function overlay(){
+  var C=cfgFrom(params());
+  document.body.className="ov"+(C.cards?" cards":"");
+  document.body.setAttribute("data-dir",C.dir);
+  document.documentElement.style.setProperty("--s",C.scale);
+  document.documentElement.style.setProperty("--bg",(C.bg/100).toFixed(2));
+  var feed=document.createElement("div"); feed.id="feed"; document.body.appendChild(feed);
+
+  function trim(){
+    while(feed.children.length>C.max){ feed.removeChild(C.dir==="down"?feed.lastElementChild:feed.firstElementChild); }
+  }
+  function add(el){
+    if(C.dir==="down") feed.insertBefore(el,feed.firstChild); else feed.appendChild(el);
+    trim();
+    if(C.fade>0) setTimeout(function(){ el.classList.add("out"); setTimeout(function(){ if(el.parentNode) el.parentNode.removeChild(el); },650); },C.fade*1000);
+  }
+  function show(msg){
+    var t=msg.tags, login=(msg.prefix.split("!")[0]||"").toLowerCase();
+    var text=msg.params[1]||"";
+    if(C.hide.indexOf(login)>-1) return;
+    if(!C.cmds && text.charAt(0)==="!") return;
+    var me=false, am=/^\u0001ACTION (.*)\u0001$/.exec(text); if(am){ me=true; text=am[1]; }
+    var name=t["display-name"]||login;
+    if(name.toLowerCase()!==login && !/^[\x20-\x7e]+$/.test(name)) name=name+" ("+login+")";
+    var badges=(t.badges||"").split(",").map(function(b){return b.split("/")[0];});
+    var tags="";
+    if(C.tags){
+      if(badges.indexOf("broadcaster")>-1) tags+='<span class="tag b">HOST</span>';
+      else if(badges.indexOf("moderator")>-1) tags+='<span class="tag mod">MOD</span>';
+      if(badges.indexOf("vip")>-1) tags+='<span class="tag vip">VIP</span>';
+      if(badges.indexOf("subscriber")>-1||badges.indexOf("founder")>-1) tags+='<span class="tag sub">SUB</span>';
+    }
+    var col=C.colors?nameColor(t.color,login):"#EDEDEB";
+    var hl=t["msg-id"]==="highlighted-message";
+    var el=document.createElement("div");
+    el.className="m"+(me?" me":"")+(hl?" hl":"");
+    if(t.id) el.setAttribute("data-id",t.id);
+    if(t["user-id"]) el.setAttribute("data-u",t["user-id"]);
+    el.innerHTML=tags+'<span class="n" style="color:'+col+'">'+esc(name)+'</span><span class="t"'+(me?' style="color:'+col+'"':"")+'>'+renderText(text,t.emotes)+'</span>';
+    add(el);
+  }
+  function note(html){ var el=document.createElement("div"); el.className="m notice"; el.innerHTML=html; add(el); }
+
+  /* mod tools: deleted messages, timeouts, bans, /clear */
+  function clearMsg(id){ feed.querySelectorAll('[data-id="'+id.replace(/[^A-Za-z0-9-]/g,"")+'"]').forEach(function(e){e.remove();}); }
+  function clearUser(uid){ feed.querySelectorAll('[data-u="'+uid.replace(/[^0-9]/g,"")+'"]').forEach(function(e){e.remove();}); }
+
+  if(C.demo){
+    var D=[["grexbeatz","#D8455F","broadcaster/1","yo what we cooking today"],["NoBeatsAttached","#3A93D6","moderator/1","battle opens in 10, get your links ready"],
+      ["LongerProducerName","","subscriber/12","that 808 is NASTY"],["chatter_two","#7DB8E4","vip/1","\u0001ACTION runs it back\u0001"],["someone","#2ECC71","","PogChamp PogChamp"],["Nightbot","#888","moderator/1","this should be hidden"],["viewer","","","!discord"]];
+    var i=0; (function tick(){ var d=D[i++%D.length];
+      var line="@badges="+d[2]+";color="+d[1]+";display-name="+d[0]+";id=demo"+i+";user-id="+(1000+i%D.length)+(d[3].indexOf("PogChamp")===0?";emotes=305954156:0-7,9-16":"")+" :"+d[0].toLowerCase()+"!x@x PRIVMSG #"+C.ch+" :"+d[3];
+      show(parse(line)); setTimeout(tick,1400); })();
+    return;
+  }
+
+  var ws=null, backoff=1000, pingT=null, lastRx=Date.now(), joined=false;
+  function connect(){
+    try{ ws=new WebSocket("wss://irc-ws.chat.twitch.tv:443"); }catch(e){ return retry(); }
+    ws.onopen=function(){
+      ws.send("CAP REQ :twitch.tv/tags twitch.tv/commands");
+      ws.send("PASS SCHMOOPIIE");
+      ws.send("NICK justinfan"+(10000+Math.floor(Math.random()*80000)));
+      ws.send("JOIN #"+C.ch);
+    };
+    ws.onmessage=function(ev){
+      lastRx=Date.now();
+      String(ev.data).split("\r\n").forEach(function(line){
+        if(!line) return;
+        if(line.indexOf("PING")===0){ ws.send("PONG :tmi.twitch.tv"); return; }
+        var m=parse(line);
+        if(m.cmd==="PRIVMSG") show(m);
+        else if(m.cmd==="CLEARMSG"&&m.tags["target-msg-id"]) clearMsg(m.tags["target-msg-id"]);
+        else if(m.cmd==="CLEARCHAT"){ if(m.tags["target-user-id"]) clearUser(m.tags["target-user-id"]); else feed.innerHTML=""; }
+        else if(m.cmd==="JOIN"&&!joined){ joined=true; backoff=1000; }
+        else if(m.cmd==="RECONNECT"){ try{ws.close();}catch(e){} }
+      });
+    };
+    ws.onclose=function(){ joined=false; retry(); };
+    ws.onerror=function(){ try{ws.close();}catch(e){} };
+  }
+  function retry(){ clearTimeout(pingT); pingT=setTimeout(connect,backoff); backoff=Math.min(backoff*2,30000); }
+  /* if Twitch goes quiet for 6 minutes, poke it; drop and reconnect if it doesn't answer */
+  setInterval(function(){
+    if(!ws||ws.readyState!==1) return;
+    if(Date.now()-lastRx>360000){ try{ ws.send("PING :pr0cess"); }catch(e){}
+      setTimeout(function(){ if(Date.now()-lastRx>370000){ try{ws.close();}catch(e){} } },10000); }
+  },60000);
+  connect();
+}
+
+/* ================= SETUP PAGE ================= */
+function setup(){
+  document.body.className="setup";
+  var C=cfgFrom(params());
+  document.body.innerHTML=
+  '<div class="wrap">'+
+    '<h1><b>PR0CESS_LIVE</b> // CHAT OVERLAY</h1>'+
+    '<div class="grid">'+
+      '<label class="f">Channel<input type="text" id="ch"></label>'+
+      '<label class="f">Max messages<input type="number" id="max" min="1" max="50"></label>'+
+      '<label class="f">Fade after (sec, 0 = never)<input type="number" id="fade" min="0" max="600"></label>'+
+      '<label class="f">Size<input type="number" id="scale" min="0.5" max="3" step="0.1"></label>'+
+      '<label class="f">New messages<select id="dir"><option value="up">bottom, push up</option><option value="down">top, push down</option></select></label>'+
+      '<label class="f">Card darkness (%)<input type="number" id="bg" min="0" max="100"></label>'+
+    '</div>'+
+    '<label class="f">Hide these accounts (comma separated)<input type="text" id="hide"></label>'+
+    '<div class="grid">'+
+      '<label class="c"><input type="checkbox" id="cards">Dark cards behind messages</label>'+
+      '<label class="c"><input type="checkbox" id="tags">HOST / MOD / VIP / SUB tags</label>'+
+      '<label class="c"><input type="checkbox" id="colors">Twitch name colors</label>'+
+      '<label class="c"><input type="checkbox" id="cmds">Show !commands</label>'+
+      '<label class="c"><input type="checkbox" id="demo">Preview with fake chat</label>'+
+    '</div>'+
+    '<div class="pv"><iframe id="pv" title="preview"></iframe></div>'+
+    '<div class="row"><input id="link" readonly><button id="copy">Copy OBS link</button></div>'+
+    '<div class="hint">In OBS add a <b>Browser</b> source, paste the link, set it to <b>500 × 900</b> (or whatever fits your layout) and drag it where you want. '+
+      'The preview shows the real chat for the channel above, or fake chat if you tick the box. Make your changes, then copy the link again — the link holds the settings.<br>'+
+      'Deleted messages, timeouts and bans disappear from the overlay too. No login or key needed: it only reads public chat.</div>'+
+  '</div>';
+  function $(id){ return document.getElementById(id); }
+  $("ch").value=C.ch; $("max").value=C.max; $("fade").value=C.fade; $("scale").value=C.scale; $("dir").value=C.dir; $("bg").value=C.bg;
+  $("hide").value=C.hide.join(", "); $("cards").checked=!!C.cards; $("tags").checked=!!C.tags; $("colors").checked=!!C.colors; $("cmds").checked=!!C.cmds; $("demo").checked=true;
+  function link(demo){
+    var q=[], v={ch:$("ch").value.trim().toLowerCase(),max:$("max").value,fade:$("fade").value,scale:$("scale").value,dir:$("dir").value,bg:$("bg").value,
+      hide:$("hide").value.replace(/\s+/g,""),cards:$("cards").checked?"1":"0",tags:$("tags").checked?"1":"0",colors:$("colors").checked?"1":"0",cmds:$("cmds").checked?"1":"0"};
+    var c=cfgFrom(v);
+    if(c.ch!==DEF.ch) q.push("ch="+c.ch);
+    if(c.max!==DEF.max) q.push("max="+c.max);
+    if(c.fade!==DEF.fade) q.push("fade="+c.fade);
+    if(c.scale!==DEF.scale) q.push("scale="+c.scale);
+    if(c.dir!==DEF.dir) q.push("dir="+c.dir);
+    if(c.cards){ q.push("cards=1"); if(c.bg!==DEF.bg) q.push("bg="+c.bg); }
+    if(!c.tags) q.push("tags=0");
+    if(!c.colors) q.push("colors=0");
+    if(c.cmds) q.push("cmds=1");
+    if(c.hide.join(",")!==DEF.hide) q.push("hide="+encodeURIComponent(c.hide.join(",")));
+    if(demo) q.push("demo=1");
+    return location.origin+location.pathname+(q.length?"?"+q.join("&"):"")+"#overlay";
+  }
+  var t=null;
+  function update(){
+    $("link").value=link(false);
+    clearTimeout(t); t=setTimeout(function(){ $("pv").src=link($("demo").checked); },250);
+  }
+  ["ch","max","fade","scale","dir","bg","hide"].forEach(function(id){ $(id).addEventListener("input",update); $(id).addEventListener("change",update); });
+  ["cards","tags","colors","cmds","demo"].forEach(function(id){ $(id).addEventListener("change",update); });
+  $("copy").onclick=function(){
+    var f=$("link"), b=this;
+    function ok(){ b.textContent="Copied"; setTimeout(function(){ b.textContent="Copy OBS link"; },1600); }
+    if(navigator.clipboard&&navigator.clipboard.writeText) navigator.clipboard.writeText(f.value).then(ok,function(){ f.select(); document.execCommand("copy"); ok(); });
+    else { f.select(); document.execCommand("copy"); ok(); }
+  };
+  update();
+}
+
+if(IS_OV) overlay(); else setup();
+window.addEventListener("hashchange",function(){ location.reload(); });
+})();
+</script>
+</body>
+</html>
