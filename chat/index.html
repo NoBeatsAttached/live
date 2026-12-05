@@ -24,26 +24,44 @@ body.ov{background:transparent;overflow:hidden;height:100vh}
   display:flex;flex-direction:column;justify-content:flex-end;gap:calc(8px*var(--s));
   max-height:100vh;overflow:hidden}
 body[data-dir="down"] #feed{top:0;bottom:auto;justify-content:flex-start;flex-direction:column}
-.m{font-size:calc(24px*var(--s));line-height:1.4;color:var(--text);
+.m{font-family:var(--ff,inherit);font-size:calc(24px*var(--s));line-height:1.4;color:var(--tc,var(--text));
   text-shadow:0 1px 2px rgba(0,0,0,.95),0 0 10px rgba(0,0,0,.75);
-  overflow-wrap:anywhere;animation:in .28s ease-out both;transition:opacity .6s ease,transform .6s ease}
-body.cards .m{background:rgba(5,5,6,var(--bg));border-left:3px solid var(--line2);
-  padding:calc(7px*var(--s)) calc(12px*var(--s));text-shadow:none}
-body.cards .m.hl{border-left-color:var(--acc)}
+  overflow-wrap:anywhere;transition:opacity .6s ease,transform .6s ease}
+/* box styles */
+body[data-style="cards"] .m,body[data-style="bubble"] .m,body[data-style="pill"] .m{background:var(--bc);text-shadow:none;
+  padding:calc(8px*var(--s)) calc(14px*var(--s))}
+body[data-style="cards"] .m{border-left:3px solid var(--ac);border-radius:calc(var(--rad)*.3px)}
+body[data-style="bubble"] .m{align-self:flex-start;max-width:100%;border-radius:calc(var(--rad)*1px);
+  border-bottom-left-radius:calc(4px*var(--s));border:1px solid var(--acl)}
+body[data-style="pill"] .m{align-self:flex-start;max-width:100%;border-radius:999px;border:1px solid var(--acl);
+  padding:calc(6px*var(--s)) calc(18px*var(--s))}
+body[data-style="cards"] .m.hl,body[data-style="bubble"] .m.hl,body[data-style="pill"] .m.hl{border-color:var(--ac);box-shadow:0 0 0 1px var(--ac)}
+/* name above the message */
+body[data-name="top"] .n{display:block;font-size:.72em;margin:0 0 .15em;letter-spacing:.02em}
+body[data-name="top"] .n::after{content:""}
+body[data-name="top"] .tag{font-size:.45em}
+/* entrances */
+body[data-anim="slide"] .m{animation:aslide .3s ease-out both}
+body[data-anim="pop"] .m{animation:apop .32s cubic-bezier(.2,1.4,.4,1) both;transform-origin:left bottom}
+body[data-anim="fade"] .m{animation:afade .4s ease-out both}
+body[data-anim="side"] .m{animation:aside .32s ease-out both}
 .m.out{opacity:0;transform:translateX(-14px)}
-@keyframes in{from{opacity:0;transform:translateY(8px)}to{opacity:1;transform:none}}
+@keyframes aslide{from{opacity:0;transform:translateY(10px)}to{opacity:1;transform:none}}
+@keyframes apop{from{opacity:0;transform:scale(.6)}to{opacity:1;transform:none}}
+@keyframes afade{from{opacity:0}to{opacity:1}}
+@keyframes aside{from{opacity:0;transform:translateX(-40px)}to{opacity:1;transform:none}}
 .n{font-weight:700;margin-right:.55em;white-space:nowrap}
 .n::after{content:":";color:var(--dimmer);font-weight:400}
 .m.me .n::after{content:""}
 .m.me .t{font-style:italic}
 .tag{display:inline-block;font-size:.6em;font-weight:700;letter-spacing:.12em;padding:.15em .4em;
   margin-right:.5em;vertical-align:.18em;border:1px solid currentColor;line-height:1.2}
-.tag.b{color:var(--hot)} .tag.mod{color:var(--acc)} .tag.vip{color:#C58BE8} .tag.sub{color:var(--dim)}
+.tag.b{color:var(--hot)} .tag.mod{color:var(--ac,var(--acc))} .tag.vip{color:#C58BE8} .tag.sub{color:var(--dim)}
 .e{height:1.6em;vertical-align:middle;margin:-.35em .08em}
 .es{display:inline-block;position:relative;vertical-align:middle;margin:-.35em .08em}
 .es .e{margin:0;vertical-align:top}
 .es .e.zw{position:absolute;left:50%;top:0;transform:translateX(-50%)}
-.m.hl .t{color:#fff}
+.m.hl .t{color:var(--tc,#fff)}
 .m.notice{color:var(--dim);font-size:calc(19px*var(--s))}
 .m.notice b{color:var(--acc)}
 
@@ -67,6 +85,8 @@ button{font:inherit;font-size:13px;color:#fff;background:var(--panel2);border:1p
 button:hover{border-color:var(--acc)}
 .hint{font-size:12px;color:var(--dimmer);line-height:1.6}
 .hint b{color:var(--dim)}
+.sec{font-size:11px;letter-spacing:.3em;color:var(--acc);margin-top:6px}
+label.f input[type=color]{width:100%;height:42px;padding:2px;background:var(--panel);border:1px solid var(--line2);cursor:pointer}
 .status{font-size:13px;padding:10px 12px;border:1px solid var(--line2);background:var(--panel);color:var(--dim)}
 .status.ok{border-color:#1f4d33;color:#7fd6a3}
 .status.bad{border-color:#5a2230;color:var(--hot)}
@@ -96,7 +116,34 @@ function params(){
   return q;
 }
 function num(v,d,lo,hi){ var n=parseFloat(v); if(!isFinite(n)) return d; return Math.min(hi,Math.max(lo,n)); }
-var DEF={ch:"grexbeatz",max:12,fade:45,hide:"nightbot,streamelements,streamlabs,moobot,fossabot,wizebot,sery_bot",cmds:0,cards:0,bg:55,scale:1,dir:"up",tags:1,colors:1,demo:0};
+var DEF={ch:"grexbeatz",max:12,fade:45,hide:"nightbot,streamelements,streamlabs,moobot,fossabot,wizebot,sery_bot",cmds:0,cards:0,bg:55,scale:1,dir:"up",tags:1,colors:1,demo:0,
+  style:"plain",font:"jetbrains",name:"inline",anim:"slide",tc:"EDEDEB",bc:"050506",ac:"3A93D6",rad:16};
+/* fonts: [label, Google Fonts family (null = built in), css stack] */
+var FONTS={
+  jetbrains:["JetBrains Mono",null,"'JetBrains Mono',ui-monospace,monospace"],
+  inter:["Inter","Inter:wght@400;700","'Inter',system-ui,sans-serif"],
+  grotesk:["Space Grotesk","Space+Grotesk:wght@400;700","'Space Grotesk',sans-serif"],
+  montserrat:["Montserrat","Montserrat:wght@500;800","'Montserrat',sans-serif"],
+  poppins:["Poppins","Poppins:wght@400;700","'Poppins',sans-serif"],
+  rubik:["Rubik","Rubik:wght@400;700","'Rubik',sans-serif"],
+  oswald:["Oswald","Oswald:wght@400;700","'Oswald',sans-serif"],
+  bebas:["Bebas Neue","Bebas+Neue","'Bebas Neue',sans-serif"],
+  archivo:["Archivo Black","Archivo+Black","'Archivo Black',sans-serif"],
+  bangers:["Bangers","Bangers","'Bangers',cursive"],
+  marker:["Permanent Marker","Permanent+Marker","'Permanent Marker',cursive"],
+  vt323:["VT323 (terminal)","VT323","'VT323',monospace"],
+  pixel:["Press Start 2P (pixel)","Press+Start+2P","'Press Start 2P',monospace"],
+  silkscreen:["Silkscreen (pixel)","Silkscreen:wght@400;700","'Silkscreen',monospace"]
+};
+var loadedFonts={};
+function useFont(key){
+  var f=FONTS[key]||FONTS.jetbrains;
+  if(f[1]&&!loadedFonts[key]){ loadedFonts[key]=1; var l=document.createElement("link"); l.rel="stylesheet";
+    l.href="https://fonts.googleapis.com/css2?family="+f[1]+"&display=swap"; document.head.appendChild(l); }
+  return f[2];
+}
+function hex(v,d){ v=String(v||"").replace("#",""); return /^[0-9a-fA-F]{6}$/.test(v)?v.toUpperCase():d; }
+function pick(v,list,d){ return list.indexOf(String(v))>-1?String(v):d; }
 function cfgFrom(q){
   return {
     ch:String(q.ch||DEF.ch).toLowerCase().replace(/[^a-z0-9_]/g,"").slice(0,25)||DEF.ch,
@@ -111,12 +158,20 @@ function cfgFrom(q){
     tags:String(q.tags)==="0"?0:1,
     colors:String(q.colors)==="0"?0:1,
     demo:String(q.demo)==="1"?1:0,
-    rid:String(q.rid||"").replace(/[^0-9]/g,"").slice(0,15)
+    rid:String(q.rid||"").replace(/[^0-9]/g,"").slice(0,15),
+    /* older saves used cards=1 */
+    style:pick(q.style,["plain","cards","bubble","pill"],String(q.cards)==="1"?"cards":DEF.style),
+    font:Object.prototype.hasOwnProperty.call(FONTS,String(q.font))?String(q.font):DEF.font,
+    name:pick(q.name,["inline","top"],DEF.name),
+    anim:pick(q.anim,["slide","pop","fade","side","none"],DEF.anim),
+    tc:hex(q.tc,DEF.tc), bc:hex(q.bc,DEF.bc), ac:hex(q.ac,DEF.ac),
+    rad:Math.round(num(q.rad,DEF.rad,0,40))
   };
 }
 
 /* ---------- helpers ---------- */
 function esc(s){ return String(s).replace(/[&<>"']/g,function(c){return {"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c];}); }
+function rgbaHex(h,a){ var n=parseInt(h,16); return "rgba("+(n>>16&255)+","+(n>>8&255)+","+(n&255)+","+a.toFixed(2)+")"; }
 function unesc(v){ return (v||"").replace(/\\s/g," ").replace(/\\:/g,";").replace(/\\r/g,"").replace(/\\n/g,"").replace(/\\\\/g,"\\"); }
 /* Twitch's default colors for people who never picked one */
 var DEFCOL=["#FF4A4A","#3A93D6","#2ECC71","#B22222","#FF7F50","#9ACD32","#FF4500","#2E8B57","#DAA520","#D2691E","#5F9EA0","#1E90FF","#FF69B4","#8A2BE2","#00FF7F"];
@@ -216,10 +271,16 @@ function overlay(){
   var P=params(), C=cfgFrom(P), PREVIEW=P.preview==="1";
   var feed=document.createElement("div"); feed.id="feed"; document.body.appendChild(feed);
   function apply(){
-    document.body.className="ov"+(C.cards?" cards":"");
-    document.body.setAttribute("data-dir",C.dir);
-    document.documentElement.style.setProperty("--s",C.scale);
-    document.documentElement.style.setProperty("--bg",(C.bg/100).toFixed(2));
+    var B=document.body, R=document.documentElement.style;
+    B.className="ov";
+    B.setAttribute("data-dir",C.dir); B.setAttribute("data-style",C.style); B.setAttribute("data-name",C.name); B.setAttribute("data-anim",C.anim);
+    R.setProperty("--s",C.scale);
+    R.setProperty("--ff",useFont(C.font));
+    R.setProperty("--tc","#"+C.tc);
+    R.setProperty("--bc",rgbaHex(C.bc,C.bg/100));
+    R.setProperty("--ac","#"+C.ac);
+    R.setProperty("--acl",rgbaHex(C.ac,.35));
+    R.setProperty("--rad",C.rad);
     if(feed.children.length>C.max) trim();
   }
   /* settings saved from the chat page win over the link; demo/rid stay from the link */
@@ -359,11 +420,23 @@ function setup(){
       '<label class="f">Fade after (sec, 0 = never)<input type="number" id="fade" min="0" max="600"></label>'+
       '<label class="f">Text size<input type="number" id="scale" min="0.5" max="3" step="0.1"></label>'+
       '<label class="f">New messages<select id="dir"><option value="up">bottom, push up</option><option value="down">top, push down</option></select></label>'+
-      '<label class="f">Card darkness (%)<input type="number" id="bg" min="0" max="100"></label>'+
     '</div>'+
+    '<div class="sec">Look</div>'+
+    '<div class="grid">'+
+      '<label class="f">Style<select id="style"><option value="plain">plain text</option><option value="cards">cards</option><option value="bubble">bubbles</option><option value="pill">pills</option></select></label>'+
+      '<label class="f">Font<select id="font">'+Object.keys(FONTS).map(function(k){return '<option value="'+k+'">'+FONTS[k][0]+'</option>';}).join("")+'</select></label>'+
+      '<label class="f">Name<select id="name"><option value="inline">next to message</option><option value="top">above message</option></select></label>'+
+      '<label class="f">Pop-in<select id="anim"><option value="slide">slide up</option><option value="side">slide in from side</option><option value="pop">pop</option><option value="fade">fade</option><option value="none">none</option></select></label>'+
+      '<label class="f">Text color<input type="color" id="tc"></label>'+
+      '<label class="f">Box color<input type="color" id="bc"></label>'+
+      '<label class="f">Accent / border<input type="color" id="ac"></label>'+
+      '<label class="f">Box see-through (0 = clear, 100 = solid)<input type="number" id="bg" min="0" max="100"></label>'+
+      '<label class="f">Roundness<input type="number" id="rad" min="0" max="40"></label>'+
+    '</div>'+
+    '<div class="row"><button id="resetlook">Reset look</button></div>'+
+    '<div class="sec">Chat</div>'+
     '<label class="f">Hide these accounts (comma separated)<input type="text" id="hide"></label>'+
     '<div class="grid">'+
-      '<label class="c"><input type="checkbox" id="cards">Dark cards behind messages</label>'+
       '<label class="c"><input type="checkbox" id="tags">HOST / MOD / VIP / SUB tags</label>'+
       '<label class="c"><input type="checkbox" id="colors">Twitch name colors</label>'+
       '<label class="c"><input type="checkbox" id="cmds">Show !commands</label>'+
@@ -390,13 +463,17 @@ function setup(){
   }
   function fill(c){
     $("ch").value=c.ch; $("max").value=c.max; $("fade").value=c.fade; $("scale").value=c.scale; $("dir").value=c.dir; $("bg").value=c.bg;
-    $("hide").value=c.hide.join(", "); $("cards").checked=!!c.cards; $("tags").checked=!!c.tags; $("colors").checked=!!c.colors; $("cmds").checked=!!c.cmds;
+    $("style").value=c.style; $("font").value=c.font; $("name").value=c.name; $("anim").value=c.anim; $("rad").value=c.rad;
+    $("tc").value="#"+c.tc; $("bc").value="#"+c.bc; $("ac").value="#"+c.ac;
+    $("hide").value=c.hide.join(", "); $("tags").checked=!!c.tags; $("colors").checked=!!c.colors; $("cmds").checked=!!c.cmds;
   }
   function read(){
     var v={ch:$("ch").value.trim().toLowerCase(),max:$("max").value,fade:$("fade").value,scale:$("scale").value,dir:$("dir").value,bg:$("bg").value,
-      hide:$("hide").value.replace(/\s+/g,""),cards:$("cards").checked?"1":"0",tags:$("tags").checked?"1":"0",colors:$("colors").checked?"1":"0",cmds:$("cmds").checked?"1":"0"};
+      hide:$("hide").value.replace(/\s+/g,""),
+      style:$("style").value,font:$("font").value,name:$("name").value,anim:$("anim").value,rad:$("rad").value,tc:$("tc").value,bc:$("bc").value,ac:$("ac").value,tags:$("tags").checked?"1":"0",colors:$("colors").checked?"1":"0",cmds:$("cmds").checked?"1":"0"};
     var c=cfgFrom(v);
-    return {ch:c.ch,max:c.max,fade:c.fade,scale:c.scale,dir:c.dir,bg:c.bg,hide:c.hide.join(","),cards:c.cards,tags:c.tags,colors:c.colors,cmds:c.cmds};
+    return {ch:c.ch,max:c.max,fade:c.fade,scale:c.scale,dir:c.dir,bg:c.bg,hide:c.hide.join(","),tags:c.tags,colors:c.colors,cmds:c.cmds,
+      style:c.style,font:c.font,name:c.name,anim:c.anim,tc:c.tc,bc:c.bc,ac:c.ac,rad:c.rad};
   }
   var base=location.origin+location.pathname;
   $("link").value=base+"#overlay";
@@ -420,8 +497,10 @@ function setup(){
     },300);
   }
   function changed(){ send(); save(); }
-  ["ch","max","fade","scale","dir","bg","hide"].forEach(function(id){ $(id).addEventListener("input",changed); $(id).addEventListener("change",changed); });
-  ["cards","tags","colors","cmds"].forEach(function(id){ $(id).addEventListener("change",changed); });
+  ["ch","max","fade","scale","dir","bg","hide","style","font","name","anim","rad","tc","bc","ac"].forEach(function(id){ $(id).addEventListener("input",changed); $(id).addEventListener("change",changed); });
+  $("resetlook").onclick=function(){ var d=cfgFrom({}), c=cfgFrom(read());
+    ["style","font","name","anim","tc","bc","ac","rad","bg"].forEach(function(k){ c[k]=d[k]; }); c.hide=c.hide.join(","); fill(cfgFrom(c)); changed(); };
+  ["tags","colors","cmds"].forEach(function(id){ $(id).addEventListener("change",changed); });
   $("copy").onclick=function(){
     var f=$("link"), b=this;
     function ok(){ b.textContent="Copied"; setTimeout(function(){ b.textContent="Copy OBS link"; },1600); }
