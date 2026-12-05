@@ -20,14 +20,14 @@ html,body{font-family:'JetBrains Mono',ui-monospace,monospace;-webkit-font-smoot
 
 /* ============ OVERLAY ============ */
 body.ov{background:transparent;overflow:hidden;height:100vh}
-#feed{position:fixed;left:0;right:0;bottom:0;padding:calc(14px*var(--s));
-  display:flex;flex-direction:column;justify-content:flex-end;gap:calc(6px*var(--s));
+#feed{position:fixed;left:0;right:0;bottom:0;padding:calc(16px*var(--s));
+  display:flex;flex-direction:column;justify-content:flex-end;gap:calc(8px*var(--s));
   max-height:100vh;overflow:hidden}
 body[data-dir="down"] #feed{top:0;bottom:auto;justify-content:flex-start;flex-direction:column}
-.m{font-size:calc(17px*var(--s));line-height:1.4;color:var(--text);
+.m{font-size:calc(24px*var(--s));line-height:1.4;color:var(--text);
   text-shadow:0 1px 2px rgba(0,0,0,.95),0 0 10px rgba(0,0,0,.75);
   overflow-wrap:anywhere;animation:in .28s ease-out both;transition:opacity .6s ease,transform .6s ease}
-body.cards .m{background:rgba(5,5,6,var(--bg));border-left:2px solid var(--line2);
+body.cards .m{background:rgba(5,5,6,var(--bg));border-left:3px solid var(--line2);
   padding:calc(7px*var(--s)) calc(12px*var(--s));text-shadow:none}
 body.cards .m.hl{border-left-color:var(--acc)}
 .m.out{opacity:0;transform:translateX(-14px)}
@@ -44,7 +44,7 @@ body.cards .m.hl{border-left-color:var(--acc)}
 .es .e{margin:0;vertical-align:top}
 .es .e.zw{position:absolute;left:50%;top:0;transform:translateX(-50%)}
 .m.hl .t{color:#fff}
-.m.notice{color:var(--dim);font-size:calc(14px*var(--s))}
+.m.notice{color:var(--dim);font-size:calc(19px*var(--s))}
 .m.notice b{color:var(--acc)}
 
 /* ============ SETUP PAGE ============ */
@@ -67,13 +67,26 @@ button{font:inherit;font-size:13px;color:#fff;background:var(--panel2);border:1p
 button:hover{border-color:var(--acc)}
 .hint{font-size:12px;color:var(--dimmer);line-height:1.6}
 .hint b{color:var(--dim)}
+.status{font-size:13px;padding:10px 12px;border:1px solid var(--line2);background:var(--panel);color:var(--dim)}
+.status.ok{border-color:#1f4d33;color:#7fd6a3}
+.status.bad{border-color:#5a2230;color:var(--hot)}
+.pin{display:flex;gap:8px;flex-wrap:wrap}
+.pin input{background:var(--panel);border:1px solid var(--line2);color:var(--text);font:inherit;font-size:14px;padding:10px;width:160px}
 </style>
 </head>
 <body>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/dist/umd/supabase.min.js"></script>
 <script>
 (function(){
 "use strict";
 var IS_OV = location.hash.indexOf("overlay")>-1;
+var sb=null;
+try{ sb=window.supabase.createClient("__SB_STREAM_URL__","__SB_STREAM_KEY__"); }catch(e){ sb=null; }
+function loadCfg(){
+  if(!sb) return Promise.resolve(null);
+  return sb.from("chat_cfg").select("cfg").eq("id",1).maybeSingle()
+    .then(function(r){ return (r&&!r.error&&r.data&&r.data.cfg&&typeof r.data.cfg==="object")?r.data.cfg:null; },function(){ return null; });
+}
 
 /* ---------- settings from the link ---------- */
 function params(){
@@ -89,15 +102,15 @@ function cfgFrom(q){
     ch:String(q.ch||DEF.ch).toLowerCase().replace(/[^a-z0-9_]/g,"").slice(0,25)||DEF.ch,
     max:Math.round(num(q.max,DEF.max,1,50)),
     fade:Math.round(num(q.fade,DEF.fade,0,600)),
-    hide:(q.hide!=null?q.hide:DEF.hide).toLowerCase().split(/[,\s]+/).filter(Boolean),
-    cmds:q.cmds==="1"?1:0,
-    cards:q.cards==="1"?1:0,
+    hide:String(q.hide!=null?q.hide:DEF.hide).toLowerCase().split(/[,\s]+/).filter(Boolean),
+    cmds:String(q.cmds)==="1"?1:0,
+    cards:String(q.cards)==="1"?1:0,
     bg:Math.round(num(q.bg,DEF.bg,0,100)),
     scale:num(q.scale,DEF.scale,.5,3),
     dir:q.dir==="down"?"down":"up",
-    tags:q.tags==="0"?0:1,
-    colors:q.colors==="0"?0:1,
-    demo:q.demo==="1"?1:0,
+    tags:String(q.tags)==="0"?0:1,
+    colors:String(q.colors)==="0"?0:1,
+    demo:String(q.demo)==="1"?1:0,
     rid:String(q.rid||"").replace(/[^0-9]/g,"").slice(0,15)
   };
 }
@@ -200,13 +213,38 @@ function renderText(text,emotes){
 
 /* ================= OVERLAY ================= */
 function overlay(){
-  var C=cfgFrom(params());
-  document.body.className="ov"+(C.cards?" cards":"");
-  document.body.setAttribute("data-dir",C.dir);
-  document.documentElement.style.setProperty("--s",C.scale);
-  document.documentElement.style.setProperty("--bg",(C.bg/100).toFixed(2));
+  var P=params(), C=cfgFrom(P), PREVIEW=P.preview==="1";
   var feed=document.createElement("div"); feed.id="feed"; document.body.appendChild(feed);
+  function apply(){
+    document.body.className="ov"+(C.cards?" cards":"");
+    document.body.setAttribute("data-dir",C.dir);
+    document.documentElement.style.setProperty("--s",C.scale);
+    document.documentElement.style.setProperty("--bg",(C.bg/100).toFixed(2));
+    if(feed.children.length>C.max) trim();
+  }
+  /* settings saved from the chat page win over the link; demo/rid stay from the link */
+  var lastJ="";
+  function take(obj){
+    var j=JSON.stringify(obj); if(j===lastJ) return; lastJ=j;
+    var q={}; Object.keys(obj).forEach(function(k){ q[k]=obj[k]; });
+    q.demo=P.demo; q.rid=P.rid;
+    var oldCh=C.ch, oldDir=C.dir; C=cfgFrom(q);
+    if(oldDir!==C.dir){ var kids=[].slice.call(feed.children).reverse(); kids.forEach(function(k){ feed.appendChild(k); }); }
+    apply();
+    if(oldCh!==C.ch && typeof rejoin==="function") rejoin(oldCh);
+  }
+  var rejoin=null;
+  if(PREVIEW){
+    window.addEventListener("message",function(e){
+      if(e.source!==window.parent||e.origin!==location.origin) return;
+      if(e.data&&e.data.chatcfg&&typeof e.data.chatcfg==="object") take(e.data.chatcfg);
+    });
+  } else {
+    var poll=function(){ loadCfg().then(function(c){ if(c) take(c); }); };
+    poll(); setInterval(poll,3000);
+  }
 
+  apply();
   function trim(){
     while(feed.children.length>C.max){ feed.removeChild(C.dir==="down"?feed.lastElementChild:feed.firstElementChild); }
   }
@@ -285,6 +323,7 @@ function overlay(){
     ws.onclose=function(){ joined=false; retry(); };
     ws.onerror=function(){ try{ws.close();}catch(e){} };
   }
+  rejoin=function(old){ feed.innerHTML=""; roomId=""; try{ if(ws&&ws.readyState===1){ ws.send("PART #"+old); ws.send("JOIN #"+C.ch); } }catch(e){} };
   function retry(){ clearTimeout(pingT); pingT=setTimeout(connect,backoff); backoff=Math.min(backoff*2,30000); }
   /* if Twitch goes quiet for 6 minutes, poke it; drop and reconnect if it doesn't answer */
   setInterval(function(){
@@ -298,15 +337,18 @@ function overlay(){
 /* ================= SETUP PAGE ================= */
 function setup(){
   document.body.className="setup";
-  var C=cfgFrom(params());
+  var PIN="", ROLE="";
+  try{ PIN=localStorage.getItem("pq_pin")||""; ROLE=localStorage.getItem("pq_role")||""; }catch(e){}
   document.body.innerHTML=
   '<div class="wrap">'+
     '<h1><b>PR0CESS_LIVE</b> // CHAT OVERLAY</h1>'+
+    '<div id="gate"></div>'+
+    '<div class="status" id="st">Loading saved settings…</div>'+
     '<div class="grid">'+
       '<label class="f">Channel<input type="text" id="ch"></label>'+
       '<label class="f">Max messages<input type="number" id="max" min="1" max="50"></label>'+
       '<label class="f">Fade after (sec, 0 = never)<input type="number" id="fade" min="0" max="600"></label>'+
-      '<label class="f">Size<input type="number" id="scale" min="0.5" max="3" step="0.1"></label>'+
+      '<label class="f">Text size<input type="number" id="scale" min="0.5" max="3" step="0.1"></label>'+
       '<label class="f">New messages<select id="dir"><option value="up">bottom, push up</option><option value="down">top, push down</option></select></label>'+
       '<label class="f">Card darkness (%)<input type="number" id="bg" min="0" max="100"></label>'+
     '</div>'+
@@ -316,49 +358,74 @@ function setup(){
       '<label class="c"><input type="checkbox" id="tags">HOST / MOD / VIP / SUB tags</label>'+
       '<label class="c"><input type="checkbox" id="colors">Twitch name colors</label>'+
       '<label class="c"><input type="checkbox" id="cmds">Show !commands</label>'+
-      '<label class="c"><input type="checkbox" id="demo">Preview with fake chat</label>'+
     '</div>'+
     '<div class="pv"><iframe id="pv" title="preview"></iframe></div>'+
     '<div class="row"><input id="link" readonly><button id="copy">Copy OBS link</button></div>'+
-    '<div class="hint">In OBS add a <b>Browser</b> source, paste the link, set it to <b>500 × 900</b> (or whatever fits your layout) and drag it where you want. '+
-      'The preview shows the real chat for the channel above, or fake chat if you tick the box. Make your changes, then copy the link again — the link holds the settings.<br>'+
-      'Twitch, 7TV, BTTV and FFZ emotes all show, animated ones included. New 7TV/BTTV emotes show up within 10 minutes. '+
-      'Deleted messages, timeouts and bans disappear from the overlay too. No login or key needed: it only reads public chat.</div>'+
+    '<div class="hint">In OBS add a <b>Browser</b> source with this link, size <b>500 × 900</b> (or whatever fits), and drag it where you want. '+
+      'You only add it once: every change here shows up in OBS within a few seconds. The preview uses fake chat so you can see your changes even when chat is quiet.<br>'+
+      'Twitch, 7TV, BTTV and FFZ emotes all show, animated ones included. Deleted messages, timeouts and bans disappear from the overlay too.</div>'+
   '</div>';
   function $(id){ return document.getElementById(id); }
-  $("ch").value=C.ch; $("max").value=C.max; $("fade").value=C.fade; $("scale").value=C.scale; $("dir").value=C.dir; $("bg").value=C.bg;
-  $("hide").value=C.hide.join(", "); $("cards").checked=!!C.cards; $("tags").checked=!!C.tags; $("colors").checked=!!C.colors; $("cmds").checked=!!C.cmds; $("demo").checked=true;
-  function link(demo){
-    var q=[], v={ch:$("ch").value.trim().toLowerCase(),max:$("max").value,fade:$("fade").value,scale:$("scale").value,dir:$("dir").value,bg:$("bg").value,
+  function st(t,cls){ var e=$("st"); e.textContent=t; e.className="status"+(cls?" "+cls:""); }
+  function gate(){
+    var g=$("gate");
+    if(PIN){ g.innerHTML=""; return; }
+    g.innerHTML='<div class="pin"><input type="password" id="pinin" placeholder="crew PIN" autocomplete="off"><button id="pinbtn">Unlock</button></div>'+
+      '<div class="hint" style="margin-top:8px">Enter your crew PIN to change what shows on stream.</div>';
+    function go(){ var v=$("pinin").value.trim(); if(!v||!sb) return;
+      sb.rpc("pq_role",{p_pin:v}).then(function(r){
+        if(!r.error&&(r.data==="owner"||r.data==="mod")){ PIN=v; ROLE=r.data; try{ localStorage.setItem("pq_pin",v); localStorage.setItem("pq_role",ROLE); }catch(e){} gate(); st("Unlocked. Changes go live on the overlay.","ok"); }
+        else { $("pinin").value=""; st("Wrong PIN.","bad"); }
+      }); }
+    $("pinbtn").onclick=go; $("pinin").onkeydown=function(e){ if(e.key==="Enter") go(); };
+  }
+  function fill(c){
+    $("ch").value=c.ch; $("max").value=c.max; $("fade").value=c.fade; $("scale").value=c.scale; $("dir").value=c.dir; $("bg").value=c.bg;
+    $("hide").value=c.hide.join(", "); $("cards").checked=!!c.cards; $("tags").checked=!!c.tags; $("colors").checked=!!c.colors; $("cmds").checked=!!c.cmds;
+  }
+  function read(){
+    var v={ch:$("ch").value.trim().toLowerCase(),max:$("max").value,fade:$("fade").value,scale:$("scale").value,dir:$("dir").value,bg:$("bg").value,
       hide:$("hide").value.replace(/\s+/g,""),cards:$("cards").checked?"1":"0",tags:$("tags").checked?"1":"0",colors:$("colors").checked?"1":"0",cmds:$("cmds").checked?"1":"0"};
     var c=cfgFrom(v);
-    if(c.ch!==DEF.ch) q.push("ch="+c.ch);
-    if(c.max!==DEF.max) q.push("max="+c.max);
-    if(c.fade!==DEF.fade) q.push("fade="+c.fade);
-    if(c.scale!==DEF.scale) q.push("scale="+c.scale);
-    if(c.dir!==DEF.dir) q.push("dir="+c.dir);
-    if(c.cards){ q.push("cards=1"); if(c.bg!==DEF.bg) q.push("bg="+c.bg); }
-    if(!c.tags) q.push("tags=0");
-    if(!c.colors) q.push("colors=0");
-    if(c.cmds) q.push("cmds=1");
-    if(c.hide.join(",")!==DEF.hide) q.push("hide="+encodeURIComponent(c.hide.join(",")));
-    if(demo) q.push("demo=1");
-    return location.origin+location.pathname+(q.length?"?"+q.join("&"):"")+"#overlay";
+    return {ch:c.ch,max:c.max,fade:c.fade,scale:c.scale,dir:c.dir,bg:c.bg,hide:c.hide.join(","),cards:c.cards,tags:c.tags,colors:c.colors,cmds:c.cmds};
   }
-  var t=null;
-  function update(){
-    $("link").value=link(false);
-    clearTimeout(t); t=setTimeout(function(){ $("pv").src=link($("demo").checked); },250);
+  var base=location.origin+location.pathname;
+  $("link").value=base+"#overlay";
+  var pvReady=false;
+  $("pv").addEventListener("load",function(){ pvReady=true; send(); });
+  $("pv").src=base+"?demo=1&preview=1#overlay";
+  function send(){ if(pvReady){ try{ $("pv").contentWindow.postMessage({chatcfg:read()},location.origin); }catch(e){} } }
+  var saveT=null;
+  function save(){
+    clearTimeout(saveT);
+    if(!PIN){ st("Preview only — enter your crew PIN above to put this on stream.","bad"); return; }
+    st("Saving…");
+    saveT=setTimeout(function(){
+      sb.rpc("chat_cfg_set",{p_pin:PIN,p_cfg:read()}).then(function(r){
+        if(!r.error){ st("Live on the overlay.","ok"); return; }
+        var m=r.error.message||"";
+        if(/bad pin/i.test(m)){ PIN=""; try{ localStorage.removeItem("pq_pin"); localStorage.removeItem("pq_role"); }catch(e){} gate(); st("PIN expired — enter it again.","bad"); }
+        else if(/chat_cfg|function|schema cache|could not find|relation/i.test(m)) st("Live settings need the one-time database step first.","bad");
+        else st("NOT SAVED — the overlay did not change. Check your connection and try again.","bad");
+      });
+    },300);
   }
-  ["ch","max","fade","scale","dir","bg","hide"].forEach(function(id){ $(id).addEventListener("input",update); $(id).addEventListener("change",update); });
-  ["cards","tags","colors","cmds","demo"].forEach(function(id){ $(id).addEventListener("change",update); });
+  function changed(){ send(); save(); }
+  ["ch","max","fade","scale","dir","bg","hide"].forEach(function(id){ $(id).addEventListener("input",changed); $(id).addEventListener("change",changed); });
+  ["cards","tags","colors","cmds"].forEach(function(id){ $(id).addEventListener("change",changed); });
   $("copy").onclick=function(){
     var f=$("link"), b=this;
     function ok(){ b.textContent="Copied"; setTimeout(function(){ b.textContent="Copy OBS link"; },1600); }
     if(navigator.clipboard&&navigator.clipboard.writeText) navigator.clipboard.writeText(f.value).then(ok,function(){ f.select(); document.execCommand("copy"); ok(); });
     else { f.select(); document.execCommand("copy"); ok(); }
   };
-  update();
+  gate();
+  fill(cfgFrom(params()));
+  loadCfg().then(function(c){
+    if(c){ fill(cfgFrom(c)); st(PIN?"Showing what's on stream now. Changes go live.":"Showing what's on stream now.",PIN?"ok":""); }
+    else st(PIN?"No saved settings yet — change anything to save.":"Enter your crew PIN to change what shows on stream.","");
+    send();
+  });
 }
 
 if(IS_OV) overlay(); else setup();
