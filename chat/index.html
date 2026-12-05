@@ -40,6 +40,9 @@ body.cards .m.hl{border-left-color:var(--acc)}
   margin-right:.5em;vertical-align:.18em;border:1px solid currentColor;line-height:1.2}
 .tag.b{color:var(--hot)} .tag.mod{color:var(--acc)} .tag.vip{color:#C58BE8} .tag.sub{color:var(--dim)}
 .e{height:1.6em;vertical-align:middle;margin:-.35em .08em}
+.es{display:inline-block;position:relative;vertical-align:middle;margin:-.35em .08em}
+.es .e{margin:0;vertical-align:top}
+.es .e.zw{position:absolute;left:50%;top:0;transform:translateX(-50%)}
 .m.hl .t{color:#fff}
 .m.notice{color:var(--dim);font-size:calc(14px*var(--s))}
 .m.notice b{color:var(--acc)}
@@ -94,7 +97,8 @@ function cfgFrom(q){
     dir:q.dir==="down"?"down":"up",
     tags:q.tags==="0"?0:1,
     colors:q.colors==="0"?0:1,
-    demo:q.demo==="1"?1:0
+    demo:q.demo==="1"?1:0,
+    rid:String(q.rid||"").replace(/[^0-9]/g,"").slice(0,15)
   };
 }
 
@@ -124,6 +128,36 @@ function parse(line){
   var parts=head.split(" ").filter(Boolean); m.cmd=parts.shift()||""; m.params=parts; if(tail!==null) m.params.push(tail);
   return m;
 }
+/* ---------- third-party emotes: 7TV, BTTV, FFZ ---------- */
+var EXT={};              /* word -> {u:url, zw:bool} */
+function img(url,alt,zw){ return '<img class="e'+(zw?' zw':'')+'" alt="'+esc(alt)+'" src="'+url+'">'; }
+function getJSON(u){ return fetch(u,{cache:"no-store"}).then(function(r){ return r.ok?r.json():null; }).catch(function(){ return null; }); }
+function ok(id,re){ return typeof id==="string"||typeof id==="number" ? re.test(String(id)) : false; }
+function loadEmotes(roomId){
+  var rid=String(roomId||"").replace(/[^0-9]/g,"");
+  var g={}, c={};      /* globals first, channel overrides */
+  function put(map,name,url,zw){ if(typeof name==="string"&&name&&name.length<100) map[name]={u:url,zw:!!zw}; }
+  function stv(list,map){ (list||[]).forEach(function(e){ var id=e&&e.id; if(!ok(id,/^[A-Za-z0-9]+$/)) return;
+    var zw=!!((e.flags&1)||(e.data&&e.data.flags&256)); put(map,e.name,"https://cdn.7tv.app/emote/"+id+"/2x.webp",zw); }); }
+  function bttv(list,map){ (list||[]).forEach(function(e){ if(!e||!ok(e.id,/^[a-f0-9]+$/)) return;
+    put(map,e.code,"https://cdn.betterttv.net/emote/"+e.id+"/2x",/^(cvHazmat|cvMask|IceCold|SoSnowy|TopHat|SantaHat|ReinDeer|CandyCane)$/.test(e.code)); }); }
+  function ffz(list,map){ (list||[]).forEach(function(e){ if(!e||!ok(e.id,/^[0-9]+$/)) return;
+    put(map,e.code,"https://cdn.frankerfacez.com/emote/"+e.id+(e.images&&e.images["2x"]&&/animated/.test(e.images["2x"])?"/animated/2":"/2"),false); }); }
+  var jobs=[
+    getJSON("https://api.betterttv.net/3/cached/frankerfacez/emotes/global").then(function(d){ ffz(d,g); }),
+    getJSON("https://api.betterttv.net/3/cached/emotes/global").then(function(d){ bttv(d,g); }),
+    getJSON("https://7tv.io/v3/emote-sets/global").then(function(d){ stv(d&&d.emotes,g); })
+  ];
+  if(rid) jobs.push(
+    getJSON("https://api.betterttv.net/3/cached/frankerfacez/users/twitch/"+rid).then(function(d){ ffz(d,c); }),
+    getJSON("https://api.betterttv.net/3/cached/users/twitch/"+rid).then(function(d){ if(d){ bttv(d.channelEmotes,c); bttv(d.sharedEmotes,c); } }),
+    getJSON("https://7tv.io/v3/users/twitch/"+rid).then(function(d){ stv(d&&d.emote_set&&d.emote_set.emotes,c); })
+  );
+  return Promise.all(jobs).then(function(){
+    var n={}; Object.keys(g).forEach(function(k){ n[k]=g[k]; }); Object.keys(c).forEach(function(k){ n[k]=c[k]; });
+    if(Object.keys(n).length) EXT=n;     /* keep the old list if every service failed */
+  });
+}
 /* Twitch emote positions count unicode code points, not JS string units */
 function renderText(text,emotes){
   var cps=Array.from(text), marks=[];
@@ -134,15 +168,34 @@ function renderText(text,emotes){
       if(isFinite(a)&&isFinite(b)&&b>=a&&b<cps.length) marks.push([a,b,id]); });
   }); }
   marks.sort(function(x,y){return x[0]-y[0];});
-  var out="", pos=0;
+  /* tokens: {e:html} for an emote, {t:"text"} for anything else */
+  var toks=[], pos=0;
+  function words(str){ str.split(/(\s+)/).forEach(function(w){
+    if(!w) return;
+    var x=Object.prototype.hasOwnProperty.call(EXT,w)?EXT[w]:null;
+    if(x) toks.push({e:img(x.u,w,false),zw:x.zw,u:x.u,n:w}); else toks.push({t:w}); }); }
   marks.forEach(function(k){
     if(k[0]<pos) return;
-    out+=esc(cps.slice(pos,k[0]).join(""));
+    words(cps.slice(pos,k[0]).join(""));
     var name=cps.slice(k[0],k[1]+1).join("");
-    out+='<img class="e" alt="'+esc(name)+'" src="https://static-cdn.jtvnw.net/emoticons/v2/'+k[2]+'/default/dark/2.0">';
+    toks.push({e:img("https://static-cdn.jtvnw.net/emoticons/v2/"+k[2]+"/default/dark/2.0",name,false),n:name});
     pos=k[1]+1;
   });
-  return out+esc(cps.slice(pos).join(""));
+  words(cps.slice(pos).join(""));
+  /* zero-width emotes (hats, effects) sit on top of the emote before them */
+  var out=[], lastE=-1;
+  toks.forEach(function(tk){
+    if(tk.e&&tk.zw&&lastE>-1){
+      var prev=out[lastE];
+      if(prev.indexOf('<span class="es">')!==0) prev='<span class="es">'+prev+'</span>';
+      out[lastE]=prev.slice(0,-7)+img(tk.u,tk.n,true)+'</span>';
+      if(out.length-1>lastE && /^\s+$/.test(out[out.length-1]&&out[out.length-1].replace(/&nbsp;/g," "))) out.pop();
+      return;
+    }
+    if(tk.e){ out.push(tk.e); lastE=out.length-1; }
+    else { out.push(esc(tk.t)); if(/\S/.test(tk.t)) lastE=-1; }
+  });
+  return out.join("");
 }
 
 /* ================= OVERLAY ================= */
@@ -194,15 +247,19 @@ function overlay(){
   function clearUser(uid){ feed.querySelectorAll('[data-u="'+uid.replace(/[^0-9]/g,"")+'"]').forEach(function(e){e.remove();}); }
 
   if(C.demo){
+    loadEmotes(C.rid);
     var D=[["grexbeatz","#D8455F","broadcaster/1","yo what we cooking today"],["NoBeatsAttached","#3A93D6","moderator/1","battle opens in 10, get your links ready"],
-      ["LongerProducerName","","subscriber/12","that 808 is NASTY"],["chatter_two","#7DB8E4","vip/1","\u0001ACTION runs it back\u0001"],["someone","#2ECC71","","PogChamp PogChamp"],["Nightbot","#888","moderator/1","this should be hidden"],["viewer","","","!discord"]];
+      ["LongerProducerName","","subscriber/12","that 808 is NASTY"],["chatter_two","#7DB8E4","vip/1","\u0001ACTION runs it back\u0001"],["someone","#2ECC71","","PogChamp PogChamp OMEGALUL catJAM"],["Nightbot","#888","moderator/1","this should be hidden"],["viewer","","","!discord"]];
     var i=0; (function tick(){ var d=D[i++%D.length];
       var line="@badges="+d[2]+";color="+d[1]+";display-name="+d[0]+";id=demo"+i+";user-id="+(1000+i%D.length)+(d[3].indexOf("PogChamp")===0?";emotes=305954156:0-7,9-16":"")+" :"+d[0].toLowerCase()+"!x@x PRIVMSG #"+C.ch+" :"+d[3];
       show(parse(line)); setTimeout(tick,1400); })();
     return;
   }
 
-  var ws=null, backoff=1000, pingT=null, lastRx=Date.now(), joined=false;
+  var ws=null, backoff=1000, pingT=null, lastRx=Date.now(), joined=false, roomId=C.rid||"";
+  loadEmotes(roomId);
+  /* pick up emotes added mid-stream */
+  setInterval(function(){ loadEmotes(roomId); },10*60000);
   function connect(){
     try{ ws=new WebSocket("wss://irc-ws.chat.twitch.tv:443"); }catch(e){ return retry(); }
     ws.onopen=function(){
@@ -221,6 +278,7 @@ function overlay(){
         else if(m.cmd==="CLEARMSG"&&m.tags["target-msg-id"]) clearMsg(m.tags["target-msg-id"]);
         else if(m.cmd==="CLEARCHAT"){ if(m.tags["target-user-id"]) clearUser(m.tags["target-user-id"]); else feed.innerHTML=""; }
         else if(m.cmd==="JOIN"&&!joined){ joined=true; backoff=1000; }
+        else if(m.cmd==="ROOMSTATE"&&m.tags["room-id"]&&m.tags["room-id"]!==roomId){ roomId=m.tags["room-id"]; loadEmotes(roomId); }
         else if(m.cmd==="RECONNECT"){ try{ws.close();}catch(e){} }
       });
     };
@@ -264,6 +322,7 @@ function setup(){
     '<div class="row"><input id="link" readonly><button id="copy">Copy OBS link</button></div>'+
     '<div class="hint">In OBS add a <b>Browser</b> source, paste the link, set it to <b>500 × 900</b> (or whatever fits your layout) and drag it where you want. '+
       'The preview shows the real chat for the channel above, or fake chat if you tick the box. Make your changes, then copy the link again — the link holds the settings.<br>'+
+      'Twitch, 7TV, BTTV and FFZ emotes all show, animated ones included. New 7TV/BTTV emotes show up within 10 minutes. '+
       'Deleted messages, timeouts and bans disappear from the overlay too. No login or key needed: it only reads public chat.</div>'+
   '</div>';
   function $(id){ return document.getElementById(id); }
