@@ -104,7 +104,7 @@ input,textarea,select{font-family:inherit}
 .field label .req{color:var(--electric)}
 input[type=text],input[type=number],textarea,select.in{width:100%;background:var(--panel);border:1px solid var(--line);
   border-radius:2px;color:var(--text);padding:10px 12px;font-size:13px}
-textarea{resize:vertical;min-height:62px;line-height:1.55}
+textarea{resize:vertical;min-height:110px;line-height:1.55}
 input::placeholder,textarea::placeholder{color:var(--dimmer)}
 input:focus,textarea:focus,select.in:focus{outline:none;border-color:var(--electric);box-shadow:0 0 0 1px var(--electric)}
 .drop{display:block;border:1px dashed var(--line2);border-radius:2px;padding:14px 12px;background:var(--panel);
@@ -329,7 +329,7 @@ input:focus,textarea:focus,select.in:focus{outline:none;border-color:var(--elect
       <div class="sub" style="margin-top:20px">Pass it on for the current holder</div>
       <div class="field"><label>Their link (Drive / Dropbox)</label><input type="text" id="mpLink" maxlength="600" placeholder="https://..."></div>
       <div class="row">
-        <div class="field"><label>What they added</label><input type="text" id="mpNote" maxlength="280" placeholder="e.g. starting project from stream"></div>
+        <div class="field"><label>What they added</label><input type="text" id="mpNote" maxlength="1000" placeholder="e.g. starting project from stream"></div>
         <div class="field"><label>Credit as (optional)</label><input type="text" id="mpCredit" maxlength="60" placeholder="e.g. Raftyr + HGods"></div>
       </div>
       <button class="btn" id="mPass">Pass it on for them →</button>
@@ -355,7 +355,7 @@ input:focus,textarea:focus,select.in:focus{outline:none;border-color:var(--elect
    through the "relay" function. No keys in this file: the publish workflow
    plugs the Supabase address + public key in from repo Secrets.
    ========================================================================== */
-const BUILD = 'relay-v6.1';
+const BUILD = 'relay-v6.2';
 const H = 3600e3;
 const SB_URL = "__SB_STREAM_URL__";
 const SB_KEY = "__SB_STREAM_KEY__";
@@ -467,7 +467,7 @@ function renderMine(){
     <div class="field"><label>Link to your folder (Google Drive or Dropbox) <span class="req">*</span></label>
       <input type="text" id="fLink" maxlength="600" placeholder="https://drive.google.com/... or https://www.dropbox.com/..."></div>
     <div class="field"><label>What did you add? <span class="req">*</span></label>
-      <textarea id="fNote" maxlength="280" placeholder="e.g. bassline + a vocal chop in the hook"></textarea></div>
+      <textarea id="fNote" maxlength="1000" placeholder="e.g. bassline + a vocal chop in the hook"></textarea></div>
     ${isMod() ? `<div class="field"><label>Credit this pass as (mods only, optional)</label><input type="text" id="fCredit" maxlength="60" placeholder="e.g. Raftyr + HGods (started on stream)"></div>` : ''}
     <button class="btn" id="passBtn">Pass it on →</button>
     <div class="hint">The folder needs your <b>zip</b> and your <b>MP3 bounce</b>, shared as <b>"anyone with the link"</b>. Passing hands it straight to <b>${next ? esc(nm(next)) : 'the next person who joins'}</b>. You can't take it back.</div>
