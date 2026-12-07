@@ -57,11 +57,6 @@ body.bridge{background:transparent}
 .mapempty{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;
   font-size:13px;color:var(--dimmer)}
 .mapframe{position:absolute;inset:0;width:100%;height:100%;object-fit:fill;z-index:0}
-.mapwrap{position:relative}
-.mapwrap .map{z-index:1}
-.map.live{background:transparent}
-.tw{position:absolute;inset:0;border-radius:10px;overflow:hidden;z-index:0;pointer-events:none;background:#000}
-.tw iframe{width:100%;height:100%;border:0;display:block}
 .mi{position:absolute;z-index:2;border:1px solid rgba(255,255,255,.42);border-radius:2px;
   overflow:hidden;cursor:grab;box-shadow:0 0 0 1px rgba(0,0,0,.55)}
 .mi b{display:inline-block;max-width:100%;font-size:11px;font-weight:400;color:#EDEDED;
@@ -198,7 +193,7 @@ body.bridge{background:transparent}
 var SUPABASE_URL="__SB_STREAM_URL__";
 var SUPABASE_ANON_KEY="__SB_STREAM_KEY__";
 var CHANNEL="ch-obs-4bn7yq2";
-var BUILD=20;   /* bump when the bridge gains a command */
+var BUILD=21;   /* bump when the bridge gains a command */
 var OBS_PORT=4455;
 var NUDGE=20;
 var SCALE_STEP=.06;
@@ -738,10 +733,11 @@ function runBridge(){
       return;
     }
     if(p.cmd==="eye"){
-      /* live view now plays the Twitch stream on the deck side,
-         so his computer never takes screenshots */
-      eyeOn=false; clearInterval(eyeTimer); eyeTimer=null;
-      setRow("b_shot","off (deck uses Twitch)");
+      eyeOn=!!p.on;
+      if(p.q) eyeQ=p.q;
+      clearInterval(eyeTimer); eyeTimer=null;
+      if(eyeOn){ shot(); eyeTimer=setInterval(shot,eyeEvery()); }
+      else setRow("b_shot","off");
       return;
     }
     if(p.cmd==="raw"){
@@ -1031,7 +1027,7 @@ function deckConnect(){
     cmd({cmd:"ping"});
   });
   function showFrame(img){
-    return;
+    if(!eyeOn) return;
     lastFrame=img;
     var im=document.querySelector(".mapframe");
     if(im) im.src=lastFrame; else paint();
@@ -1147,7 +1143,7 @@ function renderDeck(){
       '<span class="spacer"></span>'+
       '<button class="eye" id="audiotog">audio</button>'+
       '<button class="eye" id="eye">live view</button>'+
-
+      '<button class="eye qbtn on" id="eyeq" style="display:none">sharp</button>'+
       '<span id="stale" style="display:none;background:var(--red);color:#0A0A0A;font-size:11px;'+
         'font-weight:500;padding:5px 10px;border-radius:6px;cursor:help">BRIDGE OUTDATED</span>'+
       '<button class="undo" id="undo" disabled>undo</button>'+
@@ -1155,7 +1151,7 @@ function renderDeck(){
 
     '<div class="health" id="health"></div>'+
     '<div class="row" id="scenes"></div>'+
-    '<div class="mapwrap"><div class="tw" id="tw" style="display:none"></div><div class="map" id="map"></div></div>'+
+    '<div class="map" id="map"></div>'+
     '<div class="strip" id="strip"></div>'+
     '<div id="commitbar" class="commit" style="display:none"></div>'+
     '<div id="audiopanel" style="display:none"></div>'+
@@ -1235,20 +1231,28 @@ function renderDeck(){
     cmd({cmd:"audio",on:audioOn});
     if(audioOn) paintAudio();
   };
-  /* live view = the actual Twitch stream, played here. His computer does
-     nothing extra: it's the same video every viewer already gets. */
-  var TWITCH="grexbeatz";
   el("eye").onclick=function(){
     eyeOn=!eyeOn;
     this.className="eye"+(eyeOn?" on":"");
-    var tw=el("tw"), mp=el("map");
-    if(eyeOn){
-      tw.innerHTML='<iframe allow="autoplay" src="https://player.twitch.tv/?channel='+TWITCH+
-        '&parent='+encodeURIComponent(location.hostname)+'&muted=true&autoplay=true"></iframe>';
-      tw.style.display="block"; mp.classList.add("live");
-    }else{
-      tw.innerHTML=""; tw.style.display="none"; mp.classList.remove("live");
+    el("eyeq").style.display=eyeOn?"":"none";
+    el("eyeq").textContent=eyeQ; el("eyeq").className="eye qbtn"+(eyeQ!=="soft"?" on":"");
+    if(!eyeOn){
+      lastFrame=null;
+      var fr=document.querySelector(".mapframe");
+      if(fr&&fr.parentNode) fr.parentNode.removeChild(fr);
+      paint();
     }
+    cmd({cmd:"eye",on:eyeOn,q:eyeQ});
+  };
+  document.addEventListener("visibilitychange",function(){
+    if(eyeOn) cmd({cmd:"eye",on:!document.hidden,q:eyeQ});
+  });
+  el("eyeq").onclick=function(){
+    eyeQ={soft:"sharp",sharp:"hd",hd:"soft"}[eyeQ]||"sharp";
+    try{ localStorage.setItem("obs_eyeq",eyeQ); }catch(e){}
+    this.textContent=eyeQ;
+    this.className="eye qbtn"+(eyeQ!=="soft"?" on":"");
+    if(eyeOn) cmd({cmd:"eye",on:true,q:eyeQ});
   };
   el("refresh").onclick=function(e){ e.preventDefault(); cmd({cmd:"ping"}); };
   el("diag").onclick=function(e){ e.preventDefault(); cmd({cmd:"raw"}); };
