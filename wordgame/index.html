@@ -159,7 +159,7 @@ const IGNORE = new Set(['streamelements','nightbot','fossabot','moobot','streaml
 
 /* ---------------- word bank ---------------- */
 const BANK = {
-  'DRUMS': ['KICK','SNARE','HI HAT','CLAP','RIMSHOT','CRASH','RIDE','SHAKER','CONGA','BONGO','COWBELL','TAMBOURINE','BREAKBEAT','808','OPEN HAT','GHOST NOTE','DRUM ROLL','TOM'],
+ /*DRUMS': ['KICK','SNARE','HI HAT','CLAP','RIMSHOT','CRASH','RIDE','SHAKER','CONGA','BONGO','COWBELL','TAMBOURINE','BREAKBEAT','808','OPEN HAT','GHOST NOTE','DRUM ROLL','TOM'],
   'GEAR': ['SYNTH','SAMPLER','SEQUENCER','MIXER','MONITORS','HEADPHONES','MICROPHONE','INTERFACE','CONTROLLER','TURNTABLE','VINYL','CROSSFADER','MPC','FADER','KNOB','PATCH CABLE','DRUM MACHINE','MIDI KEYBOARD','POP FILTER','SUBWOOFER'],
   'SOUND DESIGN': ['OSCILLATOR','WAVETABLE','ENVELOPE','ATTACK','DECAY','SUSTAIN','RELEASE','FILTER','RESONANCE','CUTOFF','LFO','DETUNE','UNISON','WHITE NOISE','SAWTOOTH','SINE WAVE','WOBBLE','GRANULAR','FM SYNTHESIS','PORTAMENTO','GLIDE','PATCH','MODULATION','SUB BASS'],
   'MIXING': ['COMPRESSOR','LIMITER','REVERB','DELAY','PHASER','FLANGER','DISTORTION','SATURATION','SIDECHAIN','GAIN','PANNING','MASTERING','HEADROOM','CLIPPING','STEREO','MONO','AUTOMATION','BUS','EQUALIZER','TRANSIENT','LOUDNESS','DITHER','BITCRUSHER','OVERDRIVE','TAPE STOP','VOCODER','AUTOTUNE'],
@@ -170,6 +170,142 @@ const BANK = {
   'PLUGINS': ['MELODYNE', 'OTT', 'NEXUS', 'SERUM', 'FANG', 'VITAL', 'VALHALLA', 'OZONE'],
   'G-REX SONGS': ['BADDERS', 'BABATUNDE', 'PURPLE HAZE', 'SOLO', 'COLD CASE', 'HERETIC', 'HALLOWEEN', 'NEXUS', 'BACK IT UP', 'CLIQUE', 'OVERDRIVE', 'TAKEOVER'],
   'ARTISTS': ['G REX', 'PEEKABOO', 'SULLY', 'EFFIN', 'DION TIMMER', 'ILLENIUM', 'SAMPLIFIRE', 'KOMPANY', 'HAIRITAGE', 'INZO', 'IVY LAB', 'REZZ', 'TAPE B', 'DABIN', 'ZINGARA', 'SVDDEN DEATH', 'CALCIUM', 'STUCA']
+*/
+  'ANIMALS': ['aardvark','alligator','ape','ant','armadillo','badger','bat','bird','buffalo','brown bear','Canada goose','caterpillar','chicken','cricket','deer','donkey','eagle','elk','flamingo','giraffe','goldfish','hippo','hummingbird','jellyfish','koala','kangaroo','lobster','manatee','moose','octopus','panda','porcupine','rhino','salmon','snake','turtle','Velociraptor','weevil','wombat','zebra'],
+  'COLORS': ['aqua','amethyst','blue','brown','black','bronze','copper','crimson','cyan','emerald','gold','forest green','gray','green','ivory','jade','lavender','magenta','navy blue','orange','peach','purple','red','silver','teal','violet','white','yellow'],
+  'VIDEO GAMES': ['Minecraft', 'Grand Theft Auto', 'Tetris', 'Wii Sports','Mario Kart', 'Red Dead Redemption', 'The Witcher', 'Terraria', 'Overwatch','Super Mario Bros', 'Animal Crossing', 'Skyrim', 'Pokemon','The Legend of Zelda','Elden Ring','Dark Souls', 'God of War', 'The Last of Us','Halo', 'Call of Duty', 'Counter-Strike', 'Valorant','Fortnite', 'Apex Legends', 'League of Legends', 'World of Warcraft','Final Fantasy','Undertale', 'Stardew Valley','Hollow Knight','Among Us', 'Fall Guys', 'Rocket League', 'Portal','BioShock', 'Mass Effect', 'Fallout','Cyberpunk','Baldurs Gate', 'Resident Evil','Doom', 'Quake', 'Street Fighter', 'Mortal Kombat','Pac-Man', 'Space Invaders', 'Donkey Kong', 'Sonic', 'Mega Man','Galaga', 'Pong', 'Asteroids', 'Sims','Civilization','Diablo','No Mans Sky', 'Sea of Thieves', 'Dead by Daylight', 'Phasmophobia','Destiny', 'Warframe', 'Genshin Impact','Roblox', 'Candy Crush', 'Angry Birds', 'Clash of Clans'],
+  'SPONGEBOB': [
+    'SpongeBob SquarePants', 'Patrick Star', 'Squidward', 'Mr. Krabs', 'Sandy Cheeks',
+    'Plankton', 'Karen', 'Gary the Snail', 'Mrs Puff', 'Pearl',
+    'Larry', 'Mermaid Man', 'Barnacle Boy', 'The Flying Dutchman', 'Bubble Bass',
+    'DoodleBob', 'Bikini Bottom', 'The Krusty Krab', 'The Chum Bucket',
+    'Boating School',
+    'Weenie Hut Juniors', 'The Salty Spitoon', 'Krabby Patty', 'Pretty Patties', 'Secret Formula',
+    'Spatula', 'Jellyfishing Net', 'Magic Conch Shell', 'Invisible Boatmobile', 'Patty Wagon',
+    'Bubble Buddy', 'Alaskan Bull Worm', 'Hash Slinging Slasher', 'Sweet Victory', 'Campfire Song Song',
+    'F.U.N. Song','Pizza Delivery', 'Graveyard Shift'
+],
+  'MINECRAFT BLOCKS': ['Concrete','Acacia Slab','Shulker Box','Andesite','Ancient Debris','Magma Block','Barrel','Melon','Basalt','Beacon','Bedrock','Mossy Cobblestone','Mycelium','Note Block','Netherrack','Blackstone','Oak Stairs','Diamond','Emerald','Quartz','Terracotta','Bookshelf','Packed Ice','Wool','Amethyst','Campfire','Chest','Diorite','Deepslate','Clay','Prismarine','Cobweb','Crafting Table','Red Sand','Sand','Sculk','Smoker','Dark Prismarine','Daylight Detector','Snow','Sponge','Diamond Ore','Sticky Piston','Stone','Dirt','Emerald Ore','Enchanting Table','Furnace','Glass','Granite','Grass Block','Water','Ice','Iron Ore'],
+  'WEED': ['blunt','bong','bowl','bud','Cannabis','concentrates','dab','edible','flower','gateway drug','grinder','hash','hit','joint','Kush','live resin','marijuana','Mary Jane','munchies','rig','rolling paper','stoned','strain','terpenes','hybrid','sativa','indica'],
+  'SPORTS': ['Football','Archery','Swimming','Boxing','Basketball','Baseball','Cricket','Darts','Fencing','Gymnastics','Golf','Hockey','Climbing','Tennis','Volleyball','Wrestling'],
+  'NUMBERS': ['Zero', 'One', 'Two', 'Three', 'Four', 'Five', 'Six', 'Seven', 'Eight', 'Nine','Ten', 'Eleven', 'Twelve', 'Thirteen', 'Fourteen', 'Fifteen', 'Sixteen', 'Seventeen', 'Eighteen', 'Nineteen','Twenty', 'Twenty One', 'Twenty-Two', 'Twenty-Three', 'Twenty-Four', 'Twenty-Five', 'Twenty-Six', 'Twenty-Seven', 'Twenty-Eight', 'Twenty-Nine','Thirty', 'Thirty-One', 'Thirty-Two', 'Thirty-Three', 'Thirty-Four', 'Thirty-Five', 'Thirty-Six', 'Thirty-Seven', 'Thirty-Eight', 'Thirty-Nine','Forty', 'Forty-One', 'Forty-Two', 'Forty-Three', 'Forty-Four', 'Forty-Five', 'Forty-Six', 'Forty-Seven', 'Forty-Eight', 'Forty-Nine','Fifty', 'Fifty-One', 'Fifty-Two', 'Fifty-Three', 'Fifty-Four', 'Fifty-Five', 'Fifty-Six', 'Fifty-Seven', 'Fifty-Eight', 'Fifty-Nine','Sixty', 'Sixty-One', 'Sixty-Two', 'Sixty-Three', 'Sixty-Four', 'Sixty-Five', 'Sixty-Six', 'Sixty-Seven', 'Sixty-Eight', 'Sixty-Nine','Seventy', 'Seventy-One', 'Seventy-Two', 'Seventy-Three', 'Seventy-Four', 'Seventy-Five', 'Seventy-Six', 'Seventy-Seven', 'Seventy-Eight', 'Seventy-Nine','Eighty', 'Eighty-One', 'Eighty-Two', 'Eighty-Three', 'Eighty-Four', 'Eighty-Five', 'Eighty-Six', 'Eighty-Seven', 'Eighty-Eight', 'Eighty-Nine','Ninety', 'Ninety-One', 'Ninety-Two', 'Ninety-Three', 'Ninety-Four', 'Ninety-Five', 'Ninety-Six', 'Ninety-Seven', 'Ninety-Eight', 'Ninety-Nine','One Hundred', 'Two Hundred', 'Three Hundred', 'Four Hundred', 'Five Hundred','One Thousand', 'Ten Thousand', 'One Hundred Thousand', 'One Million', 'One Billion', 'One Trillion'],
+  'SHAPES': ['circle','cylinder','decagon','hexagon','möbius strip','nonagon','oval','octagon','pentagon','rhombus','rectangle','sphere','trapezoid','tetrahedron','triangle','dodecahedron'],
+  'NATIONAL PARKS': [
+    'Acadia', 'American Samoa', 'Arches', 'Badlands', 'Big Bend',
+    'Biscayne', 'Black Canyon of the Gunnison', 'Bryce Canyon', 'Canyonlands', 'Capitol Reef',
+    'Carlsbad Caverns', 'Channel Islands', 'Congaree', 'Crater Lake', 'Cuyahoga Valley',
+    'Death Valley', 'Denali', 'Dry Tortugas', 'Everglades', 'Gates of the Arctic',
+    'Gateway Arch', 'Glacier', 'Glacier Bay', 'Grand Canyon', 'Grand Teton',
+    'Great Basin', 'Great Sand Dunes', 'Great Smoky Mountains', 'Guadalupe Mountains', 'Haleakalā',
+    'Hawaii Volcanoes', 'Hot Springs', 'Indiana Dunes', 'Isle Royale', 'Joshua Tree',
+    'Katmai', 'Kenai Fjords', 'Kings Canyon', 'Kobuk Valley', 'Lake Clark',
+    'Lassen Volcanic', 'Mammoth Cave', 'Mesa Verde', 'Mount Rainier', 'New River Gorge',
+    'North Cascades', 'Olympic', 'Petrified Forest', 'Pinnacles', 'Redwood',
+    'Rocky Mountain', 'Saguaro', 'Sequoia', 'Shenandoah', 'Theodore Roosevelt',
+    'Virgin Islands', 'Voyageurs', 'White Sands', 'Wind Cave', 'Wrangell-St. Elias',
+    'Yellowstone', 'Yosemite', 'Zion'
+],
+  'SUPERHEROS': ['Spider-Man', 'Batman', 'Superman', 'Wonder Woman', 'Iron Man','Captain America', 'Thor', 'Hulk', 'Black Widow', 'Hawkeye','Black Panther', 'Doctor Strange', 'Scarlet Witch', 'Vision', 'Ant-Man','Captain Marvel', 'Wolverine', 'Professor X', 'Cyclops', 'Jean Grey','Storm', 'Deadpool', 'Daredevil', 'Punisher', 'Ghost Rider','Blade', 'Venom', 'Mister Fantastic', 'Invisible Woman', 'Human Torch','The Thing', 'Flash', 'Green Lantern', 'Aquaman', 'Cyborg','Green Arrow', 'Shazam', 'Supergirl', 'Batgirl', 'Nightwing','Robin', 'Catwoman', 'Teen Titans', 'Miles Morales', 'Spider-Gwen'],
+  'POKEMON': [
+    'Pikachu', 'Charizard', 'Eevee', 'Gengar', 'Umbreon',
+    'Lucario', 'Greninja', 'Mimikyu', 'Gardevoir', 'Rayquaza',
+    'Bulbasaur', 'Sylveon', 'Mewtwo', 'Dragonite', 'Garchomp',
+    'Squirtle', 'Charmander', 'Snorlax', 'Mew', 'Arcanine',
+    'Lapras', 'Tyranitar', 'Lugia', 'Mudkip', 'Blaziken',
+    'Piplup', 'Chandelure', 'Absol', 'Rowlet', 'Decidueye',
+    'Zoroark', 'Metagross', 'Flygon', 'Cyndaquil', 'Espeon',
+    'Jolteon', 'Vaporeon', 'Luxray', 'Darkrai', 'Arceus',
+    'Giratina', 'Scizor', 'Infernape', 'Sceptile', 'Salamence',
+    'Jirachi', 'Milotic', 'Togepi', 'Ampharos', 'Suicune',
+    'Totodile', 'Typhlosion', 'Ho-Oh', 'Celebi', 'Kyogre',
+    'Groudon', 'Torchic', 'Treecko', 'Swampert', 'Turtwig',
+    'Chimchar', 'Dialga', 'Palkia', 'Glaceon', 'Leafeon',
+    'Torterra', 'Oshawott', 'Snivy', 'Tepig', 'Hydreigon',
+    'Volcarona', 'Reshiram', 'Zekrom', 'Victini', 'Haxorus',
+    'Aegislash', 'Goodra', 'Noivern', 'Xerneas', 'Yveltal',
+    'Litten', 'Popplio', 'Lycanroc', 'Zeraora', 'Incineroar',
+    'Dragapult', 'Corviknight', 'Toxtricity', 'Snom', 'Cinderace',
+    'Scorbunny', 'Grookey', 'Sobble', 'Zacian', 'Tinkaton',
+    'Meowscarada', 'Fuecoco', 'Sprigatito', 'Clodsire', 'Ceruledge',
+    'Gyarados', 'Jigglypuff', 'Meowth', 'Psyduck', 'Alakazam',
+    'Machamp', 'Ditto', 'Articuno', 'Zapdos', 'Moltres',
+    'Cubone', 'Ninetales', 'Vulpix', 'Haunter', 'Scyther',
+    'Growlithe', 'Slowpoke', 'Magikarp', 'Porygon', 'Aerodactyl',
+    'Chikorita', 'Feraligatr', 'Crobat', 'Wooper', 'Quagsire',
+    'Heracross', 'Houndoom', 'Kingdra', 'Raikou', 'Entei',
+    'Larvitar', 'Sableye', 'Mawile', 'Aggron', 'Altaria',
+    'Banette', 'Latias', 'Latios', 'Deoxys', 'Staraptor',
+    'Roserade', 'Buizel', 'Riolu', 'Weavile', 'Gallade',
+    'Cresselia', 'Shaymin', 'Krookodile', 'Bisharp', 'Sylveon',
+    'Primarina', 'Alcremie', 'Applin', 'Armarouge', 'Ogerpon'
+],
+'NBA': [
+    'Hawks', 'Celtics', 'Nets', 'Hornets', 'Bulls',
+    'Cavaliers', 'Mavericks', 'Nuggets', 'Pistons', 'Warriors',
+    'Rockets', 'Pacers', 'Clippers', 'Lakers', 'Grizzlies',
+    'Heat', 'Bucks', 'Timberwolves', 'Pelicans', 'Knicks',
+    'Thunder', 'Magic', '76ers', 'Suns', 'Trail Blazers',
+    'Kings', 'Spurs', 'Raptors', 'Jazz', 'Wizards'
+],
+'NFL': [
+    'Cardinals', 'Falcons', 'Ravens', 'Bills', 'Panthers',
+    'Bears', 'Bengals', 'Browns', 'Cowboys', 'Broncos',
+    'Lions', 'Packers', 'Texans', 'Colts', 'Jaguars',
+    'Chiefs', 'Raiders', 'Chargers', 'Rams', 'Dolphins',
+    'Vikings', 'Patriots', 'Saints', 'Giants', 'Jets',
+    'Eagles', 'Steelers', '49ers', 'Seahawks', 'Buccaneers',
+    'Titans', 'Commanders'
+],
+'MLB': [
+    'Diamondbacks', 'Braves', 'Orioles', 'Red Sox', 'Cubs',
+    'White Sox', 'Reds', 'Guardians', 'Rockies', 'Tigers',
+    'Astros', 'Royals', 'Angels', 'Dodgers', 'Marlins',
+    'Brewers', 'Twins', 'Mets', 'Yankees', 'Athletics',
+    'Phillies', 'Pirates', 'Padres', 'Giants', 'Mariners',
+    'Cardinals', 'Rays', 'Rangers', 'Blue Jays', 'Nationals'
+],
+'ANIMATED SHOWS': [
+    'SpongeBob SquarePants', 'Avatar The Last Airbender', 'Pokemon', 'Rugrats', 'The Powerpuff Girls',
+    'Dexters Laboratory', 'Hey Arnold', 'The Fairly OddParents', 'Phineas and Ferb', 'Teen Titans',
+    'Ben 10', 'Kim Possible', 'Dragon Ball Z', 'Courage the Cowardly Dog', 'Ed Edd n Eddy',
+    'Danny Phantom', 'Arthur', 'Yu-Gi-Oh', 'Jimmy Neutron Boy Genius', 'Fosters Home for Imaginary Friends',
+    'Johnny Bravo', 'Samurai Jack', 'Scooby Doo', 'Total Drama Island'
+],
+'US STATES': [
+    'Alabama', 'Alaska', 'Arizona', 'Arkansas', 'California',
+    'Colorado', 'Connecticut', 'Delaware', 'Florida', 'Georgia',
+    'Hawaii', 'Idaho', 'Illinois', 'Indiana', 'Iowa',
+    'Kansas', 'Kentucky', 'Louisiana', 'Maine', 'Maryland',
+    'Massachusetts', 'Michigan', 'Minnesota', 'Mississippi', 'Missouri',
+    'Montana', 'Nebraska', 'Nevada', 'New Hampshire', 'New Jersey',
+    'New Mexico', 'New York', 'North Carolina', 'North Dakota', 'Ohio',
+    'Oklahoma', 'Oregon', 'Pennsylvania', 'Rhode Island', 'South Carolina',
+    'South Dakota', 'Tennessee', 'Texas', 'Utah', 'Vermont',
+    'Virginia', 'Washington', 'West Virginia', 'Wisconsin', 'Wyoming'
+],
+'PERIODIC ELEMENTS': [
+    'Hydrogen', 'Helium', 'Carbon', 'Nitrogen', 'Oxygen',
+    'Gold', 'Silver', 'Iron', 'Copper', 'Aluminum',
+    'Calcium', 'Sodium', 'Potassium', 'Chlorine', 'Neon',
+    'Lithium', 'Uranium', 'Plutonium', 'Mercury', 'Lead',
+    'Titanium', 'Nickel', 'Zinc', 'Platinum', 'Silicon',
+    'Magnesium', 'Phosphorus', 'Sulfur', 'Fluorine', 'Argon',
+    'Iodine', 'Tin', 'Tungsten', 'Cobalt', 'Chromium',
+    'Manganese', 'Arsenic', 'Radium', 'Radon', 'Krypton',
+    'Xenon', 'Barium', 'Boron', 'Beryllium', 'Bismuth',
+    'Cadmium', 'Cesium', 'Gallium', 'Palladium', 'Thorium'
+],
+'SOCIAL MEDIA': [
+    'Facebook', 'YouTube', 'Instagram', 'TikTok', 'WhatsApp',
+     'Telegram', 'Snapchat', 'Twitter',
+    'Reddit', 'Pinterest', 'LinkedIn', 'Threads', 'Bluesky',
+    'Discord', 'Twitch', 'Tumblr',
+    'Medium', 'Patreon', 'OnlyFans'
+]
+
+
+
+
 };
 const ALIASES = {                 // other ways chat writes the same answer
   'RNB': ['R AND B','R N B','RANDB'], 'DRUM AND BASS': ['DNB','D AND B','DRUM N BASS','DRUMNBASS'],
