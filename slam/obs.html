@@ -193,7 +193,7 @@ body.bridge{background:transparent}
 var SUPABASE_URL="__SB_STREAM_URL__";
 var SUPABASE_ANON_KEY="__SB_STREAM_KEY__";
 var CHANNEL="ch-obs-4bn7yq2";
-var BUILD=18;   /* bump when the bridge gains a command */
+var BUILD=19;   /* bump when the bridge gains a command */
 var OBS_PORT=4455;
 var NUDGE=20;
 var SCALE_STEP=.06;
@@ -504,7 +504,7 @@ function runBridge(){
   /* quality levels: [width, jpg quality, ms between frames]
      each frame must fit the relay's size limit, so if one comes out too
      big it retries once smaller instead of dropping the frame */
-  var EYE={soft:[480,45,1400],sharp:[960,72,1600],hd:[1280,82,2500]};
+  var EYE={soft:[640,55,1500],sharp:[1280,75,2000],hd:[1920,85,3000]};
   function eyeEvery(){ return (EYE[eyeQ]||EYE.sharp)[2]; }
   function grab(w,q,tries){
     var req={sourceName:curScene,imageFormat:imgFmt,imageWidth:w};
@@ -512,13 +512,16 @@ function runBridge(){
     obs("GetSourceScreenshot",req).then(function(r){
       if(!r||!r.imageData){ setRow("b_shot",lastErr||"no image returned","bad"); return; }
       var kb=Math.round(r.imageData.length/1024);
-      if(kb>200){
-        if(tries<2){ grab(Math.round(w*0.85),Math.max(30,q-18),tries+1); return; }
+      if(kb>600){
+        if(tries<2){ grab(Math.round(w*0.8),Math.max(40,q-15),tries+1); return; }
         setRow("b_shot",kb+"kb too big","bad"); return;
       }
+      /* the relay caps one message at ~250kb, so big frames go in pieces */
       try{
-        SEAL.send(channel,"shot",{img:r.imageData});
-        setRow("b_shot",kb+"kb","ok");
+        var img=r.imageData, CH=150000, n=Math.ceil(img.length/CH), id=Date.now().toString(36);
+        if(n<=1) SEAL.send(channel,"shot",{img:img});
+        else for(var i=0;i<n;i++) SEAL.send(channel,"shotp",{id:id,i:i,n:n,d:img.substr(i*CH,CH)});
+        setRow("b_shot",kb+"kb"+(n>1?" ("+n+" parts)":""),"ok");
       }catch(e){ setRow("b_shot","send failed","bad"); }
     });
   }
@@ -951,29 +954,6 @@ function runBridge(){
     if(channel){ try{ SEAL.send(channel,event,payload); }catch(e){} }
   }
 
-  function shot(){
-    if(!deckHere){ return; }
-    if(!obsReady||!curScene){ setRow("b_shot","waiting on OBS"); return; }
-    lastErr="";
-    obs("GetSourceScreenshot",{sourceName:curScene,imageFormat:"jpg",
-      imageWidth:384,imageCompressionQuality:30}).then(function(r){
-      if(r&&r.imageData){ deliver(r.imageData); return; }
-      // some builds don't accept jpg — try png once
-      obs("GetSourceScreenshot",{sourceName:curScene,imageFormat:"png",imageWidth:320}).then(function(r2){
-        if(r2&&r2.imageData){ deliver(r2.imageData); return; }
-        setRow("b_shot",lastErr||"no image back","bad");
-      });
-    });
-  }
-  function deliver(img){
-    var kb=Math.round(img.length/1024);
-    if(kb>200){ setRow("b_shot",kb+"kb — too big","bad"); return; }
-    try{
-      SEAL.send(channel,"shot",{img:img});
-      setRow("b_shot","sending "+kb+"kb","ok");
-    }catch(e){ setRow("b_shot","send failed","bad"); }
-  }
-
   channel=sb.channel(CHANNEL,{config:{broadcast:{self:false},presence:{key:"bridge"}}});
   SEAL.on(channel,"cmd",function(m){ handle(m.payload); });
   channel.on("presence",{event:"sync"},function(){
@@ -1046,12 +1026,22 @@ function deckConnect(){
     selId=m.payload.id;
     cmd({cmd:"ping"});
   });
-  SEAL.on(channel,"shot",function(m){
-    if(!m.payload||!m.payload.img)return;
+  function showFrame(img){
     if(!eyeOn) return;
-    lastFrame=m.payload.img;
+    lastFrame=img;
     var im=document.querySelector(".mapframe");
     if(im) im.src=lastFrame; else paint();
+  }
+  SEAL.on(channel,"shot",function(m){
+    if(!m.payload||!m.payload.img)return;
+    showFrame(m.payload.img);
+  });
+  var parts={id:"",got:0,n:0,d:[]};
+  SEAL.on(channel,"shotp",function(m){
+    var p=m.payload; if(!p||!p.id||typeof p.d!=="string"||!(p.n>0&&p.n<20))return;
+    if(parts.id!==p.id){ parts={id:p.id,got:0,n:p.n,d:new Array(p.n)}; }
+    if(p.i>=0&&p.i<parts.n&&parts.d[p.i]===undefined){ parts.d[p.i]=p.d; parts.got++; }
+    if(parts.got===parts.n){ var img=parts.d.join(""); parts={id:"",got:0,n:0,d:[]}; showFrame(img); }
   });
   SEAL.on(channel,"audio",function(m){
     if(!m.payload)return;
@@ -1254,6 +1244,9 @@ function renderDeck(){
     }
     cmd({cmd:"eye",on:eyeOn,q:eyeQ});
   };
+  document.addEventListener("visibilitychange",function(){
+    if(eyeOn) cmd({cmd:"eye",on:!document.hidden,q:eyeQ});
+  });
   el("eyeq").onclick=function(){
     eyeQ={soft:"sharp",sharp:"hd",hd:"soft"}[eyeQ]||"sharp";
     try{ localStorage.setItem("obs_eyeq",eyeQ); }catch(e){}
