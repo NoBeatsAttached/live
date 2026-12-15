@@ -31,8 +31,9 @@ body{font-family:'Code',monospace;color:var(--bone);-webkit-font-smoothing:antia
 .card.multi{border-color:var(--blue);box-shadow:0 0 0 1px var(--blue),0 0 18px rgba(58,147,214,.45)}
 @keyframes mpulse{50%{opacity:.6}}
 
-.tiles{display:flex;flex-wrap:nowrap;gap:5px;height:var(--tile)}
-.t{flex:0 0 var(--tile);height:var(--tile);display:flex;align-items:center;justify-content:center;
+.tiles{display:flex;flex-wrap:wrap;column-gap:calc(var(--tile)*.55);row-gap:6px;min-height:var(--tile)}
+.w{display:flex;gap:5px}
+.t{flex:0 0 var(--tile);width:var(--tile);height:var(--tile);display:flex;align-items:center;justify-content:center;
    font-size:calc(var(--tile)*.58);border:1px solid #3A3F47;border-bottom:3px solid #5A6068;background:#15171B;color:transparent;
    transition:color .2s,border-color .2s,background .3s}
 .t.on{color:#fff;border-color:#5A6068;border-bottom-color:var(--bone);background:#1E2126}
@@ -313,7 +314,9 @@ const ALIASES = {                 // other ways chat writes the same answer
   'FM SYNTHESIS': ['FM SYNTH'], 'AUTOTUNE': ['AUTO TUNE'], 'EQUALIZER': ['EQUALISER'], 'BPM': ['BEATS PER MINUTE']
 };
 const DECK_ALL = [];
-for (const [cat, words] of Object.entries(BANK)) for (const w of words) DECK_ALL.push({ cat, word: w });
+const clean = w => String(w).normalize('NFD').replace(/[\u0300-\u036f]/g, '').toUpperCase()
+  .replace(/[^A-Z0-9 ]+/g, ' ').replace(/\s+/g, ' ').trim();
+for (const [cat, words] of Object.entries(BANK)) for (const w of words) { const c = clean(w); if (c) DECK_ALL.push({ cat: clean(cat) || cat, word: c }); }
 
 /*  --------------- real-word check (stops "aaaaa" spam) ----------------
    words.txt sits next to this page: ~250k English words (MIT, from the word-list package).
@@ -418,16 +421,27 @@ let pendingMult = 1, tickT = null, msgT = null, hintAt = 0, hintT = null;
 function letterIdx(word) { return [...word].map((c, i) => c === ' ' ? -1 : i).filter(i => i >= 0); }
 
 function drawTiles(fresh = []) {
-  const chars = [...round.word];
-  const len = chars.filter(c => c !== ' ').length;
-  const spaces = chars.length - len;
-  const inner = 520 - 38 - 2;            // card width minus padding/border
-  const fit = Math.floor((inner - 5 * (chars.length - 1)) / (len + spaces * .4));
-  const size = Math.max(20, Math.min(46, fit));
+  // long answers wrap by whole word onto up to 4 lines; tiles shrink just enough to fit
+  const inner = 520 - 38 - 2, GAP = 5;
+  const words = [];                       // [[charIndex,...], ...]
+  let cur = [];
+  [...round.word].forEach((c, i) => { if (c === ' ') { if (cur.length) words.push(cur); cur = []; } else cur.push(i); });
+  if (cur.length) words.push(cur);
+  const CAP = { 1: 46, 2: 38, 3: 32, 4: 26 };
+  const linesAt = S => {
+    const wg = Math.round(S * .55); let lines = 1, x = 0;
+    for (const w of words) {
+      const ww = w.length * S + (w.length - 1) * GAP;
+      if (ww > inner) return 99;
+      if (x === 0) x = ww; else if (x + wg + ww <= inner) x += wg + ww; else { lines++; x = ww; }
+    }
+    return lines;
+  };
+  let size = 18;
+  for (let S = 46; S >= 18; S--) { const L = linesAt(S); if (L <= 4 && S <= CAP[L]) { size = S; break; } }
   document.documentElement.style.setProperty('--tile', size + 'px');
-  $('tiles').innerHTML = chars.map((c, i) => c === ' '
-    ? '<div class="t gap"></div>'
-    : `<div class="t${round.shown.has(i) ? ' on' : ''}${fresh.includes(i) ? ' new' : ''}">${esc(c)}</div>`).join('');
+  $('tiles').innerHTML = words.map(w => '<div class="w">' + w.map(i =>
+    `<div class="t${round.shown.has(i) ? ' on' : ''}${fresh.includes(i) ? ' new' : ''}">${esc(round.word[i])}</div>`).join('') + '</div>').join('');
 }
 
 function prompt() {
@@ -616,7 +630,7 @@ function showRecap() {
   recapT = setTimeout(() => { $('card').classList.remove('recapping'); paused = false; }, 20000);
 }
 
-const BUILD = '2026-11-18c';
+const BUILD = '2026-12-15';
 let dugAt = 0;
 function onCommand(cmd, arg) {
   if (cmd === '!version') {
@@ -789,7 +803,7 @@ if (TEST) {
     $('tm').value = '';
   });
   window.__answer = () => round && round.word; // console peek for testing
-  window.__force = (cat, word) => { clearTimeout(tickT); clearTimeout(msgT); for (const k in lastGuess) delete lastGuess[k]; round = makeRound(cat, word); round.mult = 1; armHint(); $('card').classList.remove('won','miss'); $('cat').textContent = cat; $('msg').innerHTML = prompt(); drawTiles(); };
+  window.__force = (cat, word) => { word = clean(word); clearTimeout(tickT); clearTimeout(msgT); for (const k in lastGuess) delete lastGuess[k]; round = makeRound(cat, word); round.mult = 1; armHint(); $('card').classList.remove('won','miss'); $('cat').textContent = cat; $('msg').innerHTML = prompt(); drawTiles(); };
 }
 
 renderBoard();
