@@ -3,22 +3,22 @@
 <head>
 <meta charset="UTF-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
-<meta name="theme-color" content="#070707" />
+<meta name="theme-color" content="#050506" />
 <title>OBS CONTROL</title>
 <link rel="preconnect" href="https://fonts.googleapis.com" />
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&display=swap" rel="stylesheet" />
+<link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600;700&display=swap" rel="stylesheet" />
 <style>
 *{margin:0;padding:0;box-sizing:border-box;-webkit-tap-highlight-color:transparent}
 :root{
-  --bg:#070707;--panel:#101012;--panel2:#151517;--line:#1F1F23;--line2:#2C2C32;
-  --text:#F0F0F0;--dim:#B9B9BE;--dimmer:#6C6C74;
-  --amber:#FFB020;--amber-soft:rgba(255,176,32,.13);
-  --green:#3FFF9E;--red:#FF4B6E;
+  --bg:#050506;--panel:#0B0C0F;--panel2:#121419;--line:#212429;--line2:#2E3238;
+  --text:#EDEDEB;--dim:#B4B9BF;--dimmer:#676C74;
+  --amber:#3A93D6;--amber-soft:rgba(58,147,214,.13);
+  --green:#B4B9BF;--red:#D8455F;
 }
 html,body{height:100%}
 body{background:var(--bg);color:var(--text);
-  font-family:Inter,-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;
+  font-family:"JetBrains Mono",ui-monospace,monospace;
   font-size:14px;line-height:1.5;overscroll-behavior:none}
 body.bridge{background:transparent}
 
@@ -69,22 +69,22 @@ body.bridge{background:transparent}
 .mi.sel b{color:#0A0A0A;background:var(--amber)}
 .mi.off{opacity:.3;border-style:dashed}
 .mi.stray{border-color:var(--red);border-style:dotted}
-.mi.pend{border:2px dashed var(--amber);background:rgba(255,176,32,.09)}
+.mi.pend{border:2px dashed var(--amber);background:rgba(58,147,214,.09)}
 .mi.pend b{color:var(--amber)}
 #guides{position:absolute;inset:0;pointer-events:none;z-index:9}
 #guides i{position:absolute;display:block;background:#fff;box-shadow:0 0 4px rgba(0,0,0,.9)}
 #guides i.v{top:-6px;bottom:-6px;width:1px;margin-left:-.5px}
 #guides i.h{left:-6px;right:-6px;height:1px;margin-top:-.5px}
-#guides i.mid{background:#7FE3FF}
+#guides i.mid{background:#3A93D6}
 .prow{display:flex;align-items:center;gap:9px;margin-bottom:7px}
 .prow label{flex:0 0 38%;font-size:12px;color:var(--dimmer);overflow:hidden;
   text-overflow:ellipsis;white-space:nowrap}
 .prow .tin{margin:0;flex:1}
 .prow textarea.tin{min-height:62px;resize:vertical;font-size:12px}
 .prow input[type=checkbox]{width:16px;height:16px;accent-color:var(--amber)}
-.commit{display:flex;align-items:center;gap:10px;margin-top:10px;background:rgba(255,176,32,.1);
+.commit{display:flex;align-items:center;gap:10px;margin-top:10px;background:rgba(58,147,214,.1);
   border:1px solid var(--amber);border-radius:9px;padding:11px 14px;flex-wrap:wrap}
-.commit.off{background:rgba(255,75,110,.1);border-color:var(--red)}
+.commit.off{background:rgba(216,69,95,.1);border-color:var(--red)}
 .commit.off .msg{color:var(--red)}
 .commit.off .cbtn{background:var(--red)}
 .commit .msg{font-size:13.5px;color:var(--amber)}
