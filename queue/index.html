@@ -5,9 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1.0" />
 <meta name="theme-color" content="#040609" />
 <title>PR0CESS // QUEUE</title>
-<link rel="preconnect" href="https://fonts.googleapis.com" />
-<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-<link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@300;400;500;700;800&display=swap" rel="stylesheet" />
+<link href="../fonts/fonts.css" rel="stylesheet" />
 <style>
 @font-face{
   font-family:'Code';
@@ -265,7 +263,7 @@ body.overlay .ovl .mtr i{backface-visibility:hidden;translate:0 0}
 </head>
 <body>
 <div id="app"></div>
-<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/dist/umd/supabase.min.js"></script>
+<script src="../vendor/supabase-2.120.0.js"></script>
 <script>
 window.PQ_CONFIG = {
   SUPABASE_URL:      "__SB_STREAM_URL__",
@@ -290,6 +288,8 @@ var CONFIGURED = CFG.SUPABASE_URL && CFG.SUPABASE_URL.indexOf("PASTE")!==0 && wi
 var sb = CONFIGURED ? window.supabase.createClient(CFG.SUPABASE_URL, CFG.SUPABASE_ANON_KEY) : null;
 
 var app=document.getElementById("app");
+function agreedBefore(){ try{ return localStorage.getItem("pl_agreed")==="2026-12-22"; }catch(e){ return false; } }
+function safeHref(u){ u=String(u==null?"":u).trim(); return /^https?:\/\//i.test(u)?u:"#"; }  /* only web links: a javascript: link would run on our site with the crew PIN in reach */
 function esc(s){return (s||"").replace(/[&<>"']/g,function(c){return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c];});}
 function route(){return location.hash.replace("#","").split("?")[0]||"submit";}
 function wordmark(){ return BRAND.replace("0",'<span class="z">0</span>')+' <span class="z">//</span> '+BRAND_TAIL; }
@@ -393,7 +393,7 @@ function stripView(it,n,kind,acts){
     '<div class="who">'+esc(it.handle)+(it.status==="skipped"?' <span class="skiptag">SKIPPED</span>':'')+'</div>'+
     '<div class="title">'+esc(it.title)+'</div>'+
     '<div class="meta">'+(it.genre?'<span class="tag">'+esc(it.genre)+'</span>':'')+
-      '<a href="'+esc(it.link)+'" target="_blank" rel="noopener">open link ↗</a></div>'+
+      '<a href="'+esc(safeHref(it.link))+'" target="_blank" rel="noopener">open link ↗</a></div>'+
     (it.note?'<div class="note">'+esc(it.note)+'</div>':'')+
     (kind==="live"?'<div class="meter"><i></i></div>':'')+
   '</div>'+(acts?'<div class="acts">'+acts+'</div>':'')+'</div>';
@@ -429,6 +429,7 @@ function buildForm(fz){
     '<div class="field"><label>Link <span class="req">*</span></label><input id="f-link" type="url" placeholder="SoundCloud or Dropbox link that plays"></div>'+
     '<div class="field"><label>Genre</label><div class="chips" id="f-genre">'+GENRES.map(function(g){return '<button type="button" class="chip" data-g="'+esc(g)+'">'+esc(g)+'</button>';}).join("")+'</div></div>'+
     '<div class="field"><label>What do you want feedback on?</label><textarea id="f-note" maxlength="240" placeholder="optional — point him at the part you\'re unsure about"></textarea></div>'+
+    '<label class="agree" style="display:flex;gap:10px;align-items:flex-start;font-size:12px;line-height:1.55;color:var(--dim);margin:4px 0 14px;cursor:pointer"><input type="checkbox" id="f-agree" style="width:18px;height:18px;flex:none;margin-top:1px;accent-color:#3A93D6"><span>I\u2019m 13 or older and I agree to the <a href="../terms.html" target="_blank" rel="noopener" style="color:#3A93D6">Terms</a> and <a href="../privacy.html" target="_blank" rel="noopener" style="color:#3A93D6">Privacy policy</a>.</span></label>'+
     '<button class="btn" id="f-send">Send to queue</button>'+
     '<div class="hint" id="f-err"></div>'+
     '<div class="hint"><b>One rule:</b> no YouTube, no Spotify. SoundCloud (private is fine) or Dropbox — anything that plays the raw track. Test your link in an incognito tab: if it plays there, it plays for G-REX. Multiple tracks are cool, just don\'t dump a pile in a row — let the queue breathe. Heavy, weird, unfinished all welcome.</div>';
@@ -438,6 +439,7 @@ function buildForm(fz){
     c.classList.add("on"); genre=c.getAttribute("data-g");
   };});
 
+  if(agreedBefore()){ var _a=document.getElementById("f-agree"); if(_a) _a.checked=true; }
   document.getElementById("f-send").onclick=function(){
     var handle=document.getElementById("f-handle").value.trim();
     var title=document.getElementById("f-title").value.trim();
@@ -448,6 +450,7 @@ function buildForm(fz){
     if(!handle||!title){ err.innerHTML='<b class="bad">Need a handle and a title.</b>'; return; }
     if(!/^https?:\/\//i.test(link)){ err.innerHTML='<b class="bad">Paste the full link — it should start with http(s)://</b>'; return; }
     if(/youtube\.com|youtu\.be|spotify\.com/i.test(link)){ err.innerHTML='<b class="bad">No YouTube or Spotify — drop a SoundCloud or Dropbox link.</b>'; return; }
+    var agEl=document.getElementById("f-agree"); if(!agEl||!agEl.checked){ err.innerHTML='<b class="bad">Tick the box to agree to the Terms first.</b>'; return; } try{ localStorage.setItem("pl_agreed","2026-12-22"); }catch(x){}
     var btn=document.getElementById("f-send"); btn.disabled=true; btn.textContent="Sending…";
 
     sb.from("queue").insert({handle:handle,title:title,link:link,note:note||null,genre:genre||null})
@@ -576,8 +579,14 @@ function render(){
   if(r==="queue") renderDashboard();
   else if(r==="overlay") renderOverlay();
   else renderSubmit();
+  if(r!=="overlay") addLegal();
   emit();
 }
+function addLegal(){ var w=document.querySelector("#app .wrap"); if(!w||document.getElementById("legal")) return;
+  var d=document.createElement("div"); d.id="legal"; d.style.cssText="margin-top:14px;text-align:center;font-size:11px;letter-spacing:.08em";
+  d.innerHTML='<a href="../privacy.html" style="color:var(--dimmer);margin:0 10px">Privacy</a><a href="../terms.html" style="color:var(--dimmer);margin:0 10px">Terms</a>';
+  w.appendChild(d); }
+
 window.addEventListener("hashchange",render);
 render();
 startLive();

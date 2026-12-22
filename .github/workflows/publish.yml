@@ -35,7 +35,8 @@ jobs:
         run: |
           set -e
           bad=0
-          src="--exclude-dir=.git --exclude-dir=.github -rnIE"
+          # vendor/ holds the unmodified Supabase library, which mentions key prefixes in its own code
+          src="--exclude-dir=.git --exclude-dir=.github --exclude-dir=vendor -rnIE"
           if grep $src 'sb_publishable_[A-Za-z0-9]|sb_secret_|service_role' .; then
             echo "::error::A Supabase key is written into the code. Keys belong in repo Secrets only."; bad=1; fi
           if grep $src '[?&]pw=[A-Za-z0-9_-]{4,}' . | grep -v 'pw=PASSWORD'; then

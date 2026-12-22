@@ -5,9 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1.0" />
 <meta name="theme-color" content="#050506" />
 <title>PR0CESS_LIVE // THE RELAY</title>
-<link rel="preconnect" href="https://fonts.googleapis.com" />
-<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-<link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@300;400;500;700;800&display=swap" rel="stylesheet" />
+<link href="../fonts/fonts.css" rel="stylesheet" />
 <style>
 @font-face{
   font-family:'Code';
@@ -343,12 +341,14 @@ input:focus,textarea:focus,select.in:focus{outline:none;border-color:var(--elect
   <div class="foot">
     <span id="buildTag"></span>
     <button id="updBtn">↻ Update</button>
+    <a href="../privacy.html" style="color:var(--dim);font-size:11px">Privacy</a>
+    <a href="../terms.html" style="color:var(--dim);font-size:11px">Terms</a>
   </div>
 </div>
 
 <div class="toast" id="toast"></div>
 
-<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/dist/umd/supabase.min.js"></script>
+<script src="../vendor/supabase-2.120.0.js"></script>
 <script>
 /* ==========================================================================
    THE RELAY — live version. Data: Supabase (stream project). Files: Backblaze,
@@ -363,6 +363,7 @@ const READY = SB_URL.startsWith('https://') && window.supabase;
 const sb = READY ? window.supabase.createClient(SB_URL, SB_KEY) : null;
 
 const $ = id => document.getElementById(id);
+function agreedBefore(){ try{ return localStorage.getItem('pl_agreed')==='2026-12-22'; }catch(e){ return false; } }
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 let S = null, skew = 0, me = null, busy = false;
 const now = () => Date.now() + skew;
@@ -477,7 +478,12 @@ function renderMine(){
   $('passBtn').onclick = pass;
 }
 
-function openLink(url){ const w = window.open(url, '_blank', 'noopener'); if(!w) location.href = url; }
+function openLink(url){
+  url = String(url == null ? '' : url).trim();
+  /* only open real web links: a javascript: link from the database would run on our site */
+  if(!/^https:\/\//i.test(url)) return toast("That link isn't a normal https link, so it won't open. Ask a mod.", 1);
+  const w = window.open(url, '_blank', 'noopener'); if(!w) location.href = url;
+}
 async function getLink(){
   try{
     const wasWaiting = S.holder && S.holder.login === me && !S.holder.claimed_at;
@@ -534,8 +540,9 @@ function renderJoin(){
   if(b.querySelector('#jProd')) return; // don't wipe what they're typing
   b.innerHTML = `<div class="join"><p>You're not in the lineup. Join and you go to the back of the line.</p>
     <div class="field" style="margin:0"><label>Producer name <span class="req">*</span></label><input type="text" id="jProd" maxlength="30" value="${esc(p.prod || '')}" placeholder="what you go by on the song"></div>
+    <label class="agree" style="display:flex;gap:10px;align-items:flex-start;font-size:12px;line-height:1.55;color:var(--dim);margin:12px 0;cursor:pointer"><input type="checkbox" id="jAgree" style="width:18px;height:18px;flex:none;margin-top:1px;accent-color:#3A93D6"${agreedBefore() ? ' checked' : ''}><span>I'm 13 or older and I agree to the <a href="../terms.html" target="_blank" rel="noopener" style="color:#3A93D6">Terms</a> (including the relay rules) and <a href="../privacy.html" target="_blank" rel="noopener" style="color:#3A93D6">Privacy policy</a>.</span></label>
     <button class="btn" id="jBtn">Join the lineup</button></div>`;
-  $('jBtn').onclick = () => { const pn = $('jProd').value.trim(); if(pn.length < 2) return toast('Put your producer name in.', 1); b.innerHTML = ''; act('relay_join', { p_name:pn }, "You're in."); };
+  $('jBtn').onclick = () => { const pn = $('jProd').value.trim(); if(pn.length < 2) return toast('Put your producer name in.', 1); if(!$('jAgree').checked) return toast('Tick the box to agree to the Terms first.', 1); try{ localStorage.setItem('pl_agreed','2026-12-22'); }catch(_){} b.innerHTML = ''; act('relay_join', { p_name:pn }, "You're in."); };
 }
 
 /* ---------- versions ---------- */
@@ -592,7 +599,7 @@ $('mPass').onclick = async function(){
 $('mDl').onclick = async () => { try{ const r = await rpc('relay_get_link'); openLink(r.link); await refresh(); }catch(e){ toast(e.message, 1); } };
 
 function renderLog(){
-  $('log').innerHTML = S.log.slice(0, 60).map(l => `<div><time>${stamp(T(l.at))}</time><span class="${l.kind}">${esc(l.msg)}</span></div>`).join('') || '<div>Nothing yet.</div>';
+  $('log').innerHTML = S.log.slice(0, 60).map(l => `<div><time>${stamp(T(l.at))}</time><span class="${esc(l.kind)}">${esc(l.msg)}</span></div>`).join('') || '<div>Nothing yet.</div>';
 }
 
 /* ---------- profile (producer name) ---------- */
