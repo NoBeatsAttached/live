@@ -544,6 +544,9 @@ function runBridge(){
     if(!p||!p.cmd)return;
     note(p.cmd);
     if(p.cmd==="ping"){ pushState(); return; }
+    if(/^BRIDGE$/i.test(String(p.name||""))&&/^(geturl|getprops|del)$/.test(p.cmd)){
+      send("said",{t:"That\u2019s the bridge \u2014 leave it alone."}); return;
+    }
     if(p.cmd==="reveal"){
       var rn=p.name, rs=p.secs||0;
       obs("SetSceneItemEnabled",{sceneName:p.scene,sceneItemId:p.id,sceneItemEnabled:true})
@@ -652,6 +655,7 @@ function runBridge(){
           send("said",{t:p.name+" isn\u2019t a browser source."}); return;
         }
         var ss=si.inputSettings||{};
+        if(/[?&]pw=/.test(ss.url||"")){ send("said",{t:"That\u2019s the bridge \u2014 its link has the OBS password in it."}); return; }
         send("url",{name:p.name,url:ss.url||"",w:ss.width||1920,h:ss.height||1080});
       });
       return;
@@ -751,6 +755,7 @@ function runBridge(){
       obs("GetInputSettings",{inputName:p.name}).then(function(si){
         if(!si){ send("said",{t:"Couldn\u2019t read "+p.name+"."}); return; }
         var kind=si.inputKind||"";
+        if(/[?&]pw=/.test((si.inputSettings||{}).url||"")){ send("said",{t:"That\u2019s the bridge \u2014 leave it alone."}); return; }
         obs("GetInputDefaultSettings",{inputKind:kind}).then(function(ds){
           send("props",{name:p.name,kind:kind,
             settings:si.inputSettings||{},
@@ -1012,7 +1017,7 @@ function runBridge(){
       audioOn=false; clearInterval(meterTimer); meterTimer=null; meterPeaks={};
       try{ ws.send(JSON.stringify({op:3,d:{eventSubscriptions:SUB_BASE}})); }catch(e){}
     }
-    if(f) shot();
+    if(f&&eyeOn) shot();   /* a page merely claiming to be a deck gets no picture */
   });
   channel.subscribe(function(st){
     if(st==="SUBSCRIBED"){ channel.track({locked:SEAL.locked,role:"bridge",at:Date.now()}); setRow("b_rel","connected","ok"); pushState(); }
@@ -1055,10 +1060,25 @@ function said(t){
 }
 function sel(){ var f=null; ST.items.forEach(function(it){ if(it.id===selId) f=it; }); return f; }
 
+function hesc(t){ return String(t==null?"":t).replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;").replace(/"/g,"&quot;"); }
+function fnum(v){ return (typeof v==="number"&&isFinite(v))?v:0; }
+function cleanState(p){
+  if(!p||typeof p!=="object") return null;
+  var h={}, k, src=(p.health&&typeof p.health==="object")?p.health:{};
+  for(k in src){ if(typeof src[k]==="boolean"||(typeof src[k]==="number"&&isFinite(src[k]))) h[k]=src[k]; }
+  return {ok:p.ok===true,build:fnum(p.build),cw:fnum(p.cw)||1920,ch:fnum(p.ch)||1080,current:String(p.current||""),health:h,
+    scenes:(Array.isArray(p.scenes)?p.scenes:[]).filter(function(n){ return typeof n==="string"; }),
+    items:(Array.isArray(p.items)?p.items:[]).filter(function(i){ return i&&typeof i.id==="number"; }).map(function(i){
+      return {id:i.id,name:String(i.name||""),on:i.on!==false,x:fnum(i.x),y:fnum(i.y),w:fnum(i.w),h:fnum(i.h)}; })};
+}
+var reTimer=null;
 function deckConnect(){
   channel=sb.channel(CHANNEL,{config:{broadcast:{self:false},presence:{key:"deck-"+Math.random().toString(36).slice(2,7)}}});
   SEAL.watch(channel);
-  SEAL.on(channel,"state",function(m){ ST=m.payload||ST; paint(); });
+  SEAL.on(channel,"state",function(m){ var ns=cleanState(m.payload); if(ns){
+      /* item ids repeat between scenes: a selection must never carry over to the new scene */
+      if(ns.current!==ST.current){ selId=null; dragSrc=null; var ae=document.activeElement; if(ae&&ae.tagName==="SELECT") ae.blur(); }
+      ST=ns; paint(); } });
   SEAL.on(channel,"undo",function(m){
     var b=el("undo"); if(!b||!m.payload)return;
     var n=m.payload.n||0;
@@ -1080,7 +1100,7 @@ function deckConnect(){
     if(im) im.src=lastFrame; else paint();
   }
   SEAL.on(channel,"shot",function(m){
-    if(!m.payload||!m.payload.img)return;
+    if(!m.payload||typeof m.payload.img!=="string"||m.payload.img.indexOf("data:image/")!==0)return;
     showFrame(m.payload.img);
   });
   var parts={id:"",got:0,n:0,d:[]};
@@ -1092,8 +1112,8 @@ function deckConnect(){
   });
   SEAL.on(channel,"audio",function(m){
     if(!m.payload)return;
-    audioRows=m.payload.list||[];
-    audioScanned=m.payload.scanned||0;
+    audioRows=(Array.isArray(m.payload.list)?m.payload.list:[]).filter(function(a){ return a&&typeof a.name==="string"&&typeof a.db==="number"; });
+    audioScanned=fnum(m.payload.scanned);
     audioAnswered=true;
     paintAudio();
   });
@@ -1148,11 +1168,26 @@ function deckConnect(){
     Object.keys(st).forEach(function(k){ st[k].forEach(function(x){ if(x.role==="bridge") f=true; }); });
     bridgeUp=f; paintStatus();
   });
-  channel.subscribe(function(s){
-    if(s==="SUBSCRIBED"){ channel.track({locked:SEAL.locked,role:"deck",at:Date.now()}); cmd({cmd:"ping"}); paintStatus(); }
+  var mine=channel;
+  mine.subscribe(function(s){
+    if(mine!==channel) return;               /* an old channel closing is not a new problem */
+    if(s==="SUBSCRIBED"){
+      clearTimeout(reTimer); reTimer=null;
+      mine.track({locked:SEAL.locked,role:"deck",at:Date.now()}); cmd({cmd:"ping"}); paintStatus();
+      /* the bridge switches these off when we drop: ask for them again */
+      setTimeout(function(){ if(mine!==channel) return;
+        if(eyeOn&&!document.hidden) cmd({cmd:"eye",on:true,q:eyeQ});
+        if(audioOn) cmd({cmd:"audio",on:true}); },1200);
+    }
     if(s==="CHANNEL_ERROR"||s==="TIMED_OUT"||s==="CLOSED"){
       bridgeUp=false; paintStatus();
-      setTimeout(function(){ try{sb.removeChannel(channel);}catch(e){} deckConnect(); },3000);
+      if(!reTimer) reTimer=setTimeout(function(){   /* the library usually recovers first */
+        reTimer=null; if(mine!==channel) return;
+        channel=null;
+        var went=false, go=function(){ if(went) return; went=true; deckConnect(); };
+        try{ sb.removeChannel(mine).then(go,go); }catch(e){}
+        setTimeout(go,2000);
+      },8000);
     }
   });
 }
@@ -1320,7 +1355,7 @@ function renderDeck(){
   el("refresh").onclick=function(e){ e.preventDefault(); cmd({cmd:"ping"}); };
   el("diag").onclick=function(e){ e.preventDefault(); cmd({cmd:"raw"}); };
   el("lock").onclick=function(e){ e.preventDefault();
-    PIN="";ROLE="";localStorage.removeItem("slam_pin");localStorage.removeItem("slam_role");render(); };
+    PIN="";ROLE="";localStorage.removeItem("slam_pin");localStorage.removeItem("slam_role");window.onbeforeunload=null;location.reload(); };
 
   if(owner){
     el("dtoggle").onclick=function(){
@@ -1371,7 +1406,10 @@ function renderDeck(){
 function wireKeys(){
   document.addEventListener("keydown",function(e){
     var t=e.target.tagName;
-    if(t==="INPUT"||t==="TEXTAREA")return;
+    if(t==="INPUT"||t==="TEXTAREA"||t==="SELECT")return;
+    if(e.ctrlKey||e.metaKey||e.altKey)return;
+    if(e.repeat&&!/^Arrow/.test(e.key))return;
+    if(t==="BUTTON"&&e.key==="Enter")return;
     if(e.key==="Enter"){ if(hasPending()){ commitAll(); e.preventDefault(); } return; }
     if(e.key==="Escape"){ if(hasPending()) discardAll(); else { selId=null; paint(); } return; }
     if(e.key==="u"||e.key==="U"){ cmd({cmd:"undo"}); return; }
@@ -1487,7 +1525,7 @@ function wireMap(){
       box=map.querySelector('.mi[data-id="'+id+'"]');
       if(!box)return;
     }
-    drag={mode:isHd?"size":"move",corner:isHd?t.getAttribute("data-c"):null,
+    drag={scene:ST.current,mode:isHd?"size":"move",corner:isHd?t.getAttribute("data-c"):null,
           id:id,el:box,r:map.getBoundingClientRect(),ox:e.clientX,oy:e.clientY,
           x0:parseFloat(box.getAttribute("data-x"))||0,y0:parseFloat(box.getAttribute("data-y"))||0,
           w0:parseFloat(box.getAttribute("data-w"))||0,h0:parseFloat(box.getAttribute("data-h"))||0};
@@ -1529,6 +1567,7 @@ function wireMap(){
     if(!drag){ dragging=false; return; }
     var cw=ST.cw||1920, ch=ST.ch||1080;
     clearGuides();
+    if(drag.scene!==ST.current){ drag=null; dragging=false; paint(); said("The scene changed while you were dragging, so nothing was moved."); return; }
     if(drag.mode==="move"){
       var dx=(e.clientX-drag.ox)/drag.r.width*cw;
       var dy=(e.clientY-drag.oy)/drag.r.height*ch;
@@ -1646,7 +1685,7 @@ function paintCommit(){
   var off=(pendScene&&pendScene!==ST.current);
   c.className="commit"+(off?" off":"");
   c.innerHTML='<span class="msg">'+n+(n===1?" change":" changes")+' not live yet'+
-    (off?(' \u2014 staged on \u201C'+pendScene+'\u201D'):'')+'</span>'+
+    (off?(' \u2014 staged on \u201C'+hesc(pendScene)+'\u201D'):'')+'</span>'+
     '<span class="spacer"></span>'+
     '<button class="cbtn quiet" id="cdiscard">discard</button>'+
     '<button class="cbtn" id="ccommit">put it on screen</button>';
@@ -1968,10 +2007,10 @@ function paint(){
     });
     sb2("smaller",function(){ resizeBy(s,1-SCALE_STEP); });
     sb2("bigger",function(){ resizeBy(s,1+SCALE_STEP); });
-    if(ROLE==="owner"){
+    if(ROLE==="owner"&&!/^BRIDGE$/i.test(s.name)){
       var armed=false, tm=null;
       var db=sb2("delete",function(){
-        if(!armed){ armed=true; db.textContent="sure?"; db.className="sbtn warn";
+        if(!armed){ armed=true; db.textContent="every scene \u2014 sure?"; db.className="sbtn warn";
           tm=setTimeout(function(){ armed=false; db.textContent="delete"; db.className="sbtn warn"; },5000); return; }
         clearTimeout(tm); cmd({cmd:"del",name:s.name,id:s.id}); selId=null;
       },"warn");
@@ -2014,7 +2053,7 @@ function paintAudio(){
       function show(v){ db.textContent=(v<=-60?"-inf":(v>0?"+":"")+v.toFixed(1)); }
       show(parseFloat(sl.value));
       sl.oninput=function(){ show(parseFloat(sl.value)); };
-      sl.onchange=function(){ cmd({cmd:"vol",name:a.name,db:parseFloat(sl.value)}); };
+      sl.onchange=function(){ var v=parseFloat(sl.value); cmd({cmd:"vol",name:a.name,db:(v<=-60?-100:v)}); };
       row.appendChild(sl); row.appendChild(db);
       var mb=document.createElement("button"); mb.type="button";
       mb.className="mbtn"+(a.muted?" on":"");

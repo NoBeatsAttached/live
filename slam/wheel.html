@@ -223,6 +223,7 @@ var sb=window.supabase.createClient(SUPABASE_URL,SUPABASE_ANON_KEY,{realtime:{pa
 
 /* own storage keys: not pq_*, slam_*, tk_* or sg_* */
 var PIN=localStorage.getItem("wh_pin")||"", ROLE=localStorage.getItem("wh_role")||"";
+if(PIN) SEAL.fetchKey(sb,PIN);
 var IS_OVERLAY=(location.hash.replace("#","").toLowerCase()==="overlay");
 var q=new URLSearchParams(location.search);
 var TWITCH=(q.get("channel")||"grexbeatz").toLowerCase().replace(/[^a-z0-9_]/g,"");
@@ -242,35 +243,8 @@ var ENTS=load(IS_OVERLAY?"wh_ov_ents":"wh_ents",ENTS_DEF);
 var channel=null, overlayUp=false;
 
 /* ---------------- CONNECT ---------------- */
-/* one connection at a time. The library rejoins by itself after a blip; only if it hasn't
-   in 8 seconds do we throw the channel away and open a new one. Anything an old channel
-   still says (including "I'm closed", which removing it causes) is ignored. */
-var gen=0, reT=null;
-function connDown(){
-  overlayUp=false; if(!IS_OVERLAY) paintStatus();
-  if(reT) return;
-  reT=setTimeout(function(){
-    reT=null; gen++;
-    var old=channel, went=false; channel=null;
-    function go(){ if(went) return; went=true; connect(); }
-    try{ sb.removeChannel(old).then(go,go); }catch(e){}
-    setTimeout(go,2000);
-  },8000);
-}
-/* deck: a saved PIN is only good if it still gets us the key. Changed PIN = back to the
-   PIN screen; server unreachable = keep trying. */
-function ensureKey(){
-  if(IS_OVERLAY||SEAL.key()||!PIN) return;
-  SEAL.fetchKey(sb,PIN).then(function(k){
-    if(k){ if(channel) SEAL.send(channel,"req",{}); return; }
-    return sb.rpc("pq_role",{p_pin:PIN}).then(function(r){
-      if(!r.error&&!r.data){ localStorage.removeItem("wh_pin"); localStorage.removeItem("wh_role"); location.reload(); return; }
-      setTimeout(ensureKey,5000);
-    });
-  })["catch"](function(){ setTimeout(ensureKey,5000); });
-}
+var reT=null;
 function connect(){
-  var my=++gen;
   var key=IS_OVERLAY?"overlay":("deck-"+Math.random().toString(36).slice(2,7));
   channel=sb.channel(CHANNEL,{config:{broadcast:{self:false},presence:{key:key}}});
   if(!IS_OVERLAY) SEAL.watch(channel);
@@ -279,7 +253,7 @@ function connect(){
     if(!IS_OVERLAY&&!SEAL.key()) return;                 /* decks only trust signed state */
     var p=m.payload; if(!p||typeof p.rev!=="number") return;
     if(p.rev>Date.now()+120000) return;                  /* rev from the future = forged */
-    if(p.rev<(CFG.rev||0)){ if(!IS_OVERLAY) SEAL.send(channel,"cfg",CFG); return; }   /* a deck sends back the newer one */
+    if(p.rev<(CFG.rev||0)) return;
     CFG=p; save(IS_OVERLAY?"wh_ov_cfg":"wh_cfg",CFG);
     if(IS_OVERLAY) applyCfg(); else paintDeck();
   });
@@ -297,13 +271,14 @@ function connect(){
     if(IS_OVERLAY) pubEnts(true);
   });
   channel.on("presence",{event:"sync"},function(){
-    if(IS_OVERLAY||my!==gen) return;
+    if(IS_OVERLAY) return;
     var st=channel.presenceState(), found=false;
     Object.keys(st).forEach(function(k){ st[k].forEach(function(x){ if(x.role==="overlay") found=true; }); });
     overlayUp=found; paintStatus();
   });
-  channel.subscribe(function(status){
-    if(my!==gen) return;                       /* an old channel talking */
+  var mine=channel;
+  mine.subscribe(function(status){
+    if(mine!==channel) return;               /* an old channel closing is not a new problem */
     if(status==="SUBSCRIBED"){
       clearTimeout(reT); reT=null;
       channel.track({locked:SEAL.locked,role:IS_OVERLAY?"overlay":"deck",at:Date.now()});
@@ -311,7 +286,14 @@ function connect(){
       if(IS_OVERLAY) pubEnts(true); else paintStatus();
     }
     if(status==="CHANNEL_ERROR"||status==="TIMED_OUT"||status==="CLOSED"){
-      connDown();
+      overlayUp=false; if(!IS_OVERLAY) paintStatus();
+      if(!reT) reT=setTimeout(function(){      /* the library usually recovers first */
+        reT=null; if(mine!==channel) return;
+        channel=null;
+        var went=false, go=function(){ if(went) return; went=true; connect(); };
+        try{ sb.removeChannel(mine).then(go,go); }catch(e){}
+        setTimeout(go,2000);
+      },8000);
     }
   });
 }
@@ -339,7 +321,7 @@ function totalW(){ var t=0; ENTS.list.forEach(function(e){ t+=wt(e); }); return 
 /* ---- gifted subs: each one = one more entry for the gifter ---- */
 function onGift(user,name,count){
   if(!CFG.gifts||!CFG.open||ENTS.phase!=="idle") return;
-  if(!user||user==="ananonymousgifter"||BOTS[user]===1||!(count>0)) return;
+  if(!user||user==="ananonymousgifter"||BOTS[user]||!(count>0)) return;
   if(CFG.block){ for(var j=0;j<ENTS.winners.length;j++) if(ENTS.winners[j].u===user) return; }
   var e=null; for(var i=0;i<ENTS.list.length;i++) if(ENTS.list[i].u===user) e=ENTS.list[i];
   if(!e){ e={u:user,n:name,g:0}; ENTS.list.push(e); }
@@ -349,7 +331,7 @@ function onGift(user,name,count){
 
 /* ---- chat ---- */
 function onChat(user,name,text){
-  if(BOTS[user]===1) return;
+  if(BOTS[user]) return;
   if(!CFG.open||ENTS.phase!=="idle") return;
   var kw=cleanKw(CFG.kw); if(!kw) return;
   var t=String(text).replace(/[͏​-‍⁠﻿]|\udb40[\udc00-\udc7f]/g,"").replace(/^\u0001ACTION /,"").replace(/\u0001$/,"");
@@ -698,7 +680,7 @@ function bootDeck(){
   $("lock").onclick=function(){ localStorage.removeItem("wh_pin"); localStorage.removeItem("wh_role"); location.reload(); };
 
   rememberKw(cleanKw(CFG.kw));
-  paintDeck(); ensureKey(); connect();
+  paintDeck(); connect();
 }
 
 /* ---------------- GATE ---------------- */
@@ -712,7 +694,7 @@ function bootGate(){
     btn.textContent="CHECKING"; err.textContent="";
     getRole(v).then(function(role){
       if(role){
-        PIN=v; ROLE=role; localStorage.setItem("wh_pin",v); localStorage.setItem("wh_role",role);
+        localStorage.setItem("wh_pin",v); localStorage.setItem("wh_role",role);
         $("gate").style.display="none"; bootDeck();
       } else { err.textContent="NOT RECOGNISED"; btn.textContent="UNLOCK"; inp.value=""; }
     }).catch(function(){ err.textContent="CONNECTION FAILED"; btn.textContent="UNLOCK"; });
