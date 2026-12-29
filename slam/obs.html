@@ -206,8 +206,8 @@ body.bridge{background:transparent}
 var SUPABASE_URL="__SB_STREAM_URL__";
 var SUPABASE_ANON_KEY="__SB_STREAM_KEY__";
 var CHANNEL="ch-obs-4bn7yq2";
-var BUILD=22;
-var dragSrc=null;   /* bump when the bridge gains a command */
+var BUILD=23;   /* bump when the bridge gains a command */
+var dragSrc=null;   /* deck: source pill being dragged */
 var OBS_PORT=4455;
 var NUDGE=20;
 var SCALE_STEP=.06;
@@ -282,15 +282,23 @@ function runBridge(){
   var pw=rawPw();
   var ws=null, obsReady=false, reqId=0, pending={}, canvas={w:1920,h:1080};
   var curScene="", deckHere=false, lastErr="", textKind="", kinds=[];
-  var eyeOn=false, imgFmt="", eyeTimer=null, eyeQ="sharp";
+  var eyeOn=false, imgFmt="", eyeTimer=null, eyeQ="sharp", shooting=false;
+  var audioOn=false, audioTimer=null, obsTimer=null, relTimer=null, pushSeq=0;
+  var wants={};       /* deck id -> {eye,q,audio,at}: what each open deck is asking for */
+  var selfNames={};   /* OBS sources that are this bridge */
   /* OBS event bits: everything but high-volume (2047) + audio meters (65536) */
   var SUB_BASE=2047, SUB_METERS=65536, meterTimer=null, meterPeaks={};
   var undoStack=[];
   function pushUndo(label,fn){
     undoStack.push({label:label,fn:fn});
     if(undoStack.length>25) undoStack.shift();
-    send("undo",{n:undoStack.length,last:label});
+    sendUndo();
   }
+  function sendUndo(){
+    var n=undoStack.length;
+    send("undo",{n:n,last:n?undoStack[n-1].label:""});
+  }
+  function subs(){ return audioOn?(SUB_BASE|SUB_METERS):SUB_BASE; }
   function pickKind(prefix){
     for(var i=0;i<kinds.length;i++) if(kinds[i].indexOf(prefix)===0) return kinds[i];
     return "";
@@ -306,25 +314,30 @@ function runBridge(){
   function setRow(id,txt,cls){ var e=document.getElementById(id); if(e){ e.textContent=txt; e.className="v"+(cls?" "+cls:""); } }
 
   function obsConnect(){
+    clearTimeout(obsTimer);
     setRow("b_obs","connecting");
     try{ ws=new WebSocket("ws://127.0.0.1:"+OBS_PORT); }
     catch(e){ setRow("b_obs","blocked","bad"); return; }
 
     ws.onopen=function(){ setRow("b_obs","handshaking"); };
     ws.onclose=function(e){
-      obsReady=false;
+      var was=obsReady, k, old=pending;
+      obsReady=false; pending={}; shooting=false;
+      lastErr="lost the connection to OBS";
+      for(k in old) old[k].res(null);
+      if(was) send("state",{ok:false,build:BUILD});
       var why="disconnected";
       if(e&&e.code===4009) why="WRONG PASSWORD";
       else if(e&&e.code===4008) why="handshake timed out";
       else if(e&&e.code===1006) why="OBS not listening \u2014 is the server enabled?";
       setRow("b_obs",why,"bad");
-      setTimeout(obsConnect,4000);
+      clearTimeout(obsTimer); obsTimer=setTimeout(obsConnect,4000);
     };
     ws.onerror=function(){ setRow("b_obs","can\u2019t reach OBS","bad"); };
     ws.onmessage=function(ev){
       var m; try{ m=JSON.parse(ev.data); }catch(e){ return; }
       if(m.op===0){
-        var ident={op:1,d:{rpcVersion:1}};
+        var ident={op:1,d:{rpcVersion:1,eventSubscriptions:subs()}};
         if(m.d.authentication){
           var secret=sha256b64(pw+m.d.authentication.salt);
           ident.d.authentication=sha256b64(secret+m.d.authentication.challenge);
@@ -347,7 +360,9 @@ function runBridge(){
           kinds=((r&&r.inputKinds)||[]);
           textKind=kinds.filter(function(k){ return k.indexOf("text_")===0; }).sort().pop()||"";
         });
-        pushState();
+        findSelf().then(function(){ if(eyeOn) shot(); pushState(); });
+        resumeDrops();
+        if(audioOn) pushAudioList();
       }
       if(m.op===7){
         var p=pending[m.d.requestId];
@@ -364,34 +379,180 @@ function runBridge(){
         mi.forEach(function(x){
           var lv=x.inputLevelsMul||[], best=0;
           lv.forEach(function(ch){ if(ch&&ch.length&&ch[1]>best) best=ch[1]; });
-          meterPeaks[x.inputName]=best;
+          if(!(meterPeaks[x.inputName]>=best)) meterPeaks[x.inputName]=best;
         });
         return;
       }
       if(m.op===5){ // something changed in OBS — refresh the deck
-        if(/Scene|SceneItem|Input/.test(m.d.eventType||"")) schedulePush();
+        var et=m.d.eventType||"";
+        if(/^Input(Created|NameChanged|SettingsChanged)$/.test(et)) findSelf();
+        if(deckHere&&/Scene|SceneItem|Input/.test(et)) schedulePush();
+        if(/^Input(MuteStateChanged|VolumeChanged|Created|Removed|NameChanged)$/.test(et)) scheduleAudio();
       }
     };
   }
 
   function obs(type,data){
     return new Promise(function(res){
-      if(!ws||ws.readyState!==1||!obsReady){ res(null); return; }
+      if(!ws||ws.readyState!==1||!obsReady){ lastErr="OBS isn\u2019t connected"; res(null); return; }
       var id="r"+(++reqId);
       pending[id]={res:res};
       ws.send(JSON.stringify({op:6,d:{requestType:type,requestId:id,requestData:data||{}}}));
-      setTimeout(function(){ if(pending[id]){ delete pending[id]; res(null); } },4000);
+      setTimeout(function(){ if(pending[id]){ delete pending[id]; lastErr="OBS didn\u2019t answer"; res(null); } },4000);
     });
   }
 
   var pushTimer=null;
   function schedulePush(){ clearTimeout(pushTimer); pushTimer=setTimeout(pushState,250); }
+  function scheduleAudio(){ if(!audioOn)return; clearTimeout(audioTimer); audioTimer=setTimeout(pushAudioList,250); }
+
+  /* ---------- which source is this page? never let a deck cut its own line ---------- */
+  function isBridgeUrl(u){ return /obs\.html/i.test(u||"")&&/[?&]pw=/i.test(u||""); }
+  function isSelf(name){            /* asks OBS every time, so a rename can't fool it */
+    if(/^BRIDGE$/i.test(name||"")) return Promise.resolve(true);
+    return obs("GetInputSettings",{inputName:name}).then(function(si){
+      if(!si) return !!selfNames[name];
+      var y=isBridgeUrl((si.inputSettings||{}).url);
+      if(y) selfNames[name]=true; else delete selfNames[name];
+      return y;
+    });
+  }
+  function findSelf(){
+    return obs("GetInputList",{}).then(function(r){
+      if(!r) return;
+      var found={};
+      return Promise.all((r.inputs||[]).filter(function(i){ return !i.inputKind||i.inputKind.indexOf("browser")===0; })
+        .map(function(i){
+          return obs("GetInputSettings",{inputName:i.inputName}).then(function(si){
+            if(si&&isBridgeUrl((si.inputSettings||{}).url)) found[i.inputName]=true;
+          });
+        })).then(function(){ selfNames=found; });
+    });
+  }
+
+  /* ---------- position maths, used by both state and box ----------
+     x/y/w/h = the upright box you can see. A mirrored source has a negative
+     scale, so it grows the other way from its anchor point.               */
+  function geom(t){
+    var bounded=((t.boundsType||"OBS_BOUNDS_NONE")!=="OBS_BOUNDS_NONE")&&t.boundsWidth>0&&t.boundsHeight>0;
+    var sx=(typeof t.scaleX==="number")?t.scaleX:1, sy=(typeof t.scaleY==="number")?t.scaleY:1;
+    var g={bounded:bounded,flipX:sx<0,flipY:sy<0}, w, h;
+    if(bounded){ w=t.boundsWidth; h=t.boundsHeight; }
+    else{
+      w=Math.abs(((t.sourceWidth||0)-(t.cropLeft||0)-(t.cropRight||0))*sx);
+      h=Math.abs(((t.sourceHeight||0)-(t.cropTop||0)-(t.cropBottom||0))*sy);
+      if((!w||!h)&&t.width&&t.height){ w=Math.abs(t.width); h=Math.abs(t.height); }
+    }
+    g.sizedX=w>=1; g.sizedY=h>=1;             /* false: OBS has no real size yet */
+    if(!g.sizedX) w=canvas.w*0.08;
+    if(!g.sizedY) h=canvas.h*0.08;
+    var a=(typeof t.alignment==="number")?t.alignment:5;
+    var ax=(a&1)?0:((a&2)?1:0.5), ay=(a&4)?0:((a&8)?1:0.5);
+    g.kx=(g.flipX&&!bounded)?1-ax:ax;         /* how far along the box the anchor sits */
+    g.ky=(g.flipY&&!bounded)?1-ay:ay;
+    g.w=w; g.h=h;
+    g.x=(t.positionX||0)-g.kx*w; g.y=(t.positionY||0)-g.ky*h;
+    return g;
+  }
+  /* the parts of a transform OBS accepts back (it refuses bounds under 1px) */
+  function savedTransform(t){
+    var o={}, keep=["positionX","positionY","scaleX","scaleY","rotation","alignment",
+      "cropLeft","cropRight","cropTop","cropBottom","cropToBounds","boundsType","boundsAlignment"];
+    keep.forEach(function(k){ if(t[k]!==undefined&&t[k]!==null) o[k]=t[k]; });
+    if(t.boundsWidth>=1) o.boundsWidth=t.boundsWidth;
+    if(t.boundsHeight>=1) o.boundsHeight=t.boundsHeight;
+    return o;
+  }
+  function itemInfo(scene,id){
+    return obs("GetSceneItemList",{sceneName:scene}).then(function(il){
+      var f=null;
+      ((il&&il.sceneItems)||[]).forEach(function(it){ if(it.sceneItemId===id) f=it; });
+      return f&&{name:f.sourceName,index:f.sceneItemIndex,on:f.sceneItemEnabled!==false,group:!!f.isGroup};
+    });
+  }
+
+  /* ---------- timed drops: remembered, so a bridge reload can't leave one on stream ---------- */
+  var dropTimers={};
+  function dropBook(fn){
+    var d={};
+    try{ d=JSON.parse(localStorage.getItem("prc_drops")||"{}")||{}; }catch(e){ d={}; }
+    if(fn){ fn(d); try{ localStorage.setItem("prc_drops",JSON.stringify(d)); }catch(e){} }
+    return d;
+  }
+  function endDrop(name){
+    clearTimeout(dropTimers[name]); delete dropTimers[name];
+    if(!obsReady) return;                     /* still in the book: removed on reconnect */
+    obs("RemoveInput",{inputName:name}).then(function(r){
+      if(r||obsReady) dropBook(function(d){ delete d[name]; });
+      schedulePush();
+    });
+  }
+  function armDrop(name,secs){
+    dropBook(function(d){ d[name]=Date.now()+secs*1000; });
+    clearTimeout(dropTimers[name]);
+    dropTimers[name]=setTimeout(function(){ endDrop(name); },secs*1000);
+  }
+  function forgetDrop(name){
+    clearTimeout(dropTimers[name]); delete dropTimers[name];
+    dropBook(function(d){ delete d[name]; });
+  }
+  function resumeDrops(){
+    var d=dropBook();
+    Object.keys(d).forEach(function(n){
+      var left=d[n]-Date.now();
+      clearTimeout(dropTimers[n]);
+      if(!(left>0)) endDrop(n);
+      else dropTimers[n]=setTimeout(function(){ endDrop(n); },left);
+    });
+  }
+
+  /* ---------- what the open decks want ---------- */
+  function takeWant(p){
+    var id=String(p.from||""), was=wants[id], fresh, newAudio;
+    if(!id) return;
+    if(p.bye){ delete wants[id]; applyWants(); return; }
+    fresh=!was; newAudio=!!p.audio&&!(was&&was.audio);
+    wants[id]={eye:!!p.eye,q:EYE.hasOwnProperty(p.q)?p.q:"sharp",audio:!!p.audio,at:Date.now()};
+    applyWants();
+    if(fresh){ pushState(); sendUndo(); }
+    if(newAudio) pushAudioList();
+  }
+  function applyWants(){
+    var now=Date.now(), rank={soft:1,sharp:2,hd:3}, eye=false, audio=false, q="", here=false;
+    Object.keys(wants).forEach(function(k){
+      var w=wants[k];
+      if(now-w.at>16000){ delete wants[k]; return; }
+      here=true;
+      if(w.audio) audio=true;
+      if(w.eye){ eye=true; if(!q||rank[w.q]>rank[q]) q=w.q; }
+    });
+    deckHere=here;
+    if(eye!==eyeOn||(eye&&q!==eyeQ)){
+      eyeOn=eye; if(q) eyeQ=q;
+      clearInterval(eyeTimer); eyeTimer=null;
+      if(eyeOn){ shot(); eyeTimer=setInterval(shot,eyeEvery()); }
+      else setRow("b_shot","off");
+    }
+    if(audio!==audioOn){
+      audioOn=audio; meterPeaks={};
+      clearInterval(meterTimer); meterTimer=null; clearTimeout(audioTimer);
+      if(obsReady){ try{ ws.send(JSON.stringify({op:3,d:{eventSubscriptions:subs()}})); }catch(e){} }
+      if(audioOn) meterTimer=setInterval(sendMeters,180);
+    }
+  }
+  function sendMeters(){
+    var out={}, k, any=false;
+    for(k in meterPeaks){ out[k]=Math.round(meterPeaks[k]*1000)/1000; any=true; }
+    meterPeaks={};
+    if(any) send("meters",out);
+  }
 
   var lastBytes=0, lastBytesAt=0, health={};
   function pullHealth(){
     return obs("GetStreamStatus",{}).then(function(ss){
       return obs("GetStats",{}).then(function(st){
         var h={};
+        if(!ss){ h.live=!!health.live; h.up=health.up; h.skipped=health.skipped; h.total=health.total; }
         if(ss){
           h.live=!!ss.outputActive;
           h.up=ss.outputDuration||0;
@@ -417,41 +578,30 @@ function runBridge(){
   }
 
   function pushState(){
-    if(!obsReady){ send("state",{ok:false}); return; }
+    var seq=++pushSeq;
+    if(!obsReady){ send("state",{ok:false,build:BUILD}); return; }
     obs("GetSceneList",{}).then(function(sl){
-      if(!sl){ send("state",{ok:false}); return; }
+      if(!sl){ if(seq===pushSeq) send("state",{ok:false,build:BUILD}); return; }
       var cur=sl.currentProgramSceneName;
       curScene=cur;
       var scenes=(sl.scenes||[]).map(function(s){return s.sceneName;}).reverse();
       obs("GetSceneItemList",{sceneName:cur}).then(function(il){
         var raw=((il&&il.sceneItems)||[]).slice().reverse();
-        if(!raw.length){ send("state",{ok:true,scenes:scenes,current:cur,items:[],build:BUILD,cw:canvas.w,ch:canvas.h}); return; }
         var jobs=raw.map(function(it){
           return obs("GetSceneItemTransform",{sceneName:cur,sceneItemId:it.sceneItemId})
           .then(function(tr){
-            var t=(tr&&tr.sceneItemTransform)||it.sceneItemTransform||{};
-            var bt=t.boundsType||"OBS_BOUNDS_NONE";
-            var w,h;
-            if(bt!=="OBS_BOUNDS_NONE"&&t.boundsWidth){
-              w=t.boundsWidth; h=t.boundsHeight;
-            }else{
-              var sw=(t.sourceWidth||0)-(t.cropLeft||0)-(t.cropRight||0);
-              var sh=(t.sourceHeight||0)-(t.cropTop||0)-(t.cropBottom||0);
-              w=sw*(t.scaleX||1); h=sh*(t.scaleY||1);
-              if((!w||!h)&&t.width){ w=t.width; h=t.height; }
-            }
-            if(!w||w<1) w=canvas.w*0.08;
-            if(!h||h<1) h=canvas.h*0.08;
-            var a=(typeof t.alignment==="number")?t.alignment:5;
-            var x=t.positionX||0, y=t.positionY||0;
-            if(a&2) x=x-w; else if(!(a&1)) x=x-w/2;
-            if(a&8) y=y-h; else if(!(a&4)) y=y-h/2;
-            return {id:it.sceneItemId,name:it.sourceName,on:it.sceneItemEnabled!==false,
-                    x:Math.round(x),y:Math.round(y),w:Math.round(w),h:Math.round(h)};
+            var g=geom((tr&&tr.sceneItemTransform)||it.sceneItemTransform||{});
+            var o={id:it.sceneItemId,name:it.sourceName,on:it.sceneItemEnabled!==false,
+                   x:Math.round(g.x),y:Math.round(g.y),w:Math.round(g.w),h:Math.round(g.h),
+                   flipX:g.flipX,flipY:g.flipY};
+            if(selfNames[it.sourceName]||/^BRIDGE$/i.test(it.sourceName)) o.br=true;
+            return o;
           });
         });
         Promise.all(jobs).then(function(items){
           pullHealth().then(function(h){
+            if(seq!==pushSeq) return;          /* a newer push is already on its way */
+            if(!obsReady){ send("state",{ok:false,build:BUILD}); return; }
             send("state",{ok:true,scenes:scenes,current:cur,items:items,
                           health:h,build:BUILD,cw:canvas.w,ch:canvas.h});
           });
@@ -474,24 +624,24 @@ function runBridge(){
       })).then(function(rows){
         var clean=rows.filter(Boolean);
         send("audio",{list:clean,scanned:ins.length});
-        if(!clean.length) note("audio: scanned "+ins.length+" sources, none had a volume control");
+        if(!clean.length) setRow("b_last","audio: scanned "+ins.length+" sources, none had a volume control");
       });
     });
   }
 
-  function listTargets(name){
+  function listTargets(name,to){
     var props=["display_uuid","display","monitor_id","monitor","window","application","capture_source_list"];
     var found=false;
     (function tryOne(i){
       if(i>=props.length||found){
-        if(!found) send("said",{t:"Added it, but there\u2019s no list to pick from \u2014 it may need setting in OBS."});
+        if(!found) send("said",{to:to,t:"Added it, but there\u2019s no list to pick from \u2014 it may need setting in OBS."});
         return;
       }
       obs("GetInputPropertiesListPropertyItems",{inputName:name,propertyName:props[i]}).then(function(r){
         var items=(r&&r.propertyItems)||[];
         if(items.length){
           found=true;
-          send("targets",{name:name,prop:props[i],items:items.slice(0,40).map(function(x){
+          send("targets",{to:to,name:name,prop:props[i],items:items.slice(0,40).map(function(x){
             return {n:x.itemName,v:x.itemValue};
           })});
           return;
@@ -501,18 +651,12 @@ function runBridge(){
     })(0);
   }
 
-  function note(t){
-    setRow("b_last",t);
-    /* the operator is on another machine — surface it there too */
-    if(/fail|refus|error|no |can.t|isn.t|wrong/i.test(t)) send("said",{t:t});
-  }
-
   function shot(){
-    if(!deckHere){ return; }
+    if(!eyeOn||shooting) return;
     if(!obsReady||!curScene){ setRow("b_shot","no scene","bad"); return; }
     if(!imgFmt){ setRow("b_shot","no image format","bad"); return; }
-    lastErr="";
     var lv=EYE[eyeQ]||EYE.sharp;
+    shooting=true;
     grab(lv[0],lv[1],0);
   }
   /* quality levels: [width, jpg quality, ms between frames]
@@ -524,15 +668,18 @@ function runBridge(){
     var req={sourceName:curScene,imageFormat:imgFmt,imageWidth:w};
     if(imgFmt!=="png"&&imgFmt!=="bmp") req.imageCompressionQuality=q;
     obs("GetSourceScreenshot",req).then(function(r){
-      if(!r||!r.imageData){ setRow("b_shot",lastErr||"no image returned","bad"); return; }
+      if(!eyeOn){ shooting=false; return; }
+      if(!r||!r.imageData){ shooting=false; setRow("b_shot",lastErr||"no image returned","bad"); return; }
       var kb=Math.round(r.imageData.length/1024);
       if(kb>600){
         if(tries<2){ grab(Math.round(w*0.8),Math.max(40,q-15),tries+1); return; }
-        setRow("b_shot",kb+"kb too big","bad"); return;
+        shooting=false; setRow("b_shot",kb+"kb too big","bad"); return;
       }
-      /* the relay caps one message at ~250kb, so big frames go in pieces */
+      shooting=false;
+      /* the relay caps one message at ~250kb and encryption adds a third,
+         so big frames go in pieces */
       try{
-        var img=r.imageData, CH=150000, n=Math.ceil(img.length/CH), id=Date.now().toString(36);
+        var img=r.imageData, CH=110000, n=Math.ceil(img.length/CH), id=Date.now().toString(36);
         if(n<=1) SEAL.send(channel,"shot",{img:img});
         else for(var i=0;i<n;i++) SEAL.send(channel,"shotp",{id:id,i:i,n:n,d:img.substr(i*CH,CH)});
         setRow("b_shot",kb+"kb"+(n>1?" ("+n+" parts)":""),"ok");
@@ -542,15 +689,29 @@ function runBridge(){
 
   function handle(p){
     if(!p||!p.cmd)return;
+    if(p.cmd==="want"){ takeWant(p); return; }
+    var to=p.from;
+    function reply(ev,o){ if(to) o.to=to; send(ev,o); }      /* only the deck that asked */
+    function tell(t){ reply("said",{t:t}); }
+    function note(t){ setRow("b_last",t); }
+    function fail(t){ setRow("b_last",t,"bad"); tell(t); }
+    /* run fn unless the source is the bridge itself */
+    function guard(name,why,fn){
+      isSelf(name).then(function(y){
+        if(y) fail("That\u2019s the bridge \u2014 "+why+"."); else fn();
+      });
+    }
     note(p.cmd);
-    if(p.cmd==="ping"){ pushState(); return; }
+    if(p.cmd==="ping"){ pushState(); sendUndo(); return; }
     if(p.cmd==="reveal"){
       var rn=p.name, rs=p.secs||0;
-      obs("SetSceneItemEnabled",{sceneName:p.scene,sceneItemId:p.id,sceneItemEnabled:true})
-        .then(schedulePush);
-      pushUndo("reveal",function(){ obs("RemoveInput",{inputName:rn}).then(schedulePush); });
-      if(rs) setTimeout(function(){ obs("RemoveInput",{inputName:rn}).then(schedulePush); },rs*1000);
-      note("revealed "+rn);
+      obs("SetSceneItemEnabled",{sceneName:p.scene,sceneItemId:p.id,sceneItemEnabled:true}).then(function(r){
+        if(!r){ fail("Couldn\u2019t put that on screen: "+lastErr); return; }
+        pushUndo("reveal",function(){ forgetDrop(rn); obs("RemoveInput",{inputName:rn}).then(schedulePush); });
+        if(rs) armDrop(rn,rs);
+        note("revealed "+rn);
+        schedulePush();
+      });
       return;
     }
     if(p.cmd==="selfupdate"){
@@ -562,46 +723,45 @@ function runBridge(){
       }catch(e){ send("said",{t:"Couldn\u2019t reload the bridge."}); }
       return;
     }
-    if(p.cmd==="audio"){
-      audioOn=!!p.on;
-      try{ ws.send(JSON.stringify({op:3,d:{eventSubscriptions:audioOn?(SUB_BASE|SUB_METERS):SUB_BASE}})); }catch(e){}
-      clearInterval(meterTimer); meterTimer=null; meterPeaks={};
-      if(!audioOn){ setRow("b_last","audio off"); return; }
-      pushAudioList();
-      meterTimer=setInterval(function(){
-        if(!deckHere||!audioOn)return;
-        var out={},k,any=false;
-        for(k in meterPeaks){ out[k]=Math.round(meterPeaks[k]*1000)/1000; any=true; }
-        if(any){ try{ SEAL.send(channel,"meters",out); }catch(e){} }
-      },180);
-      return;
-    }
     if(p.cmd==="mute"){
-      obs("SetInputMute",{inputName:p.name,inputMuted:!!p.on}).then(function(r){
-        if(!r) send("said",{t:"Couldn\u2019t "+(p.on?"mute ":"unmute ")+p.name+(lastErr?(": "+lastErr):"")});
-        pushAudioList();
+      var mun=p.name, muo=!!p.on;
+      obs("GetInputMute",{inputName:mun}).then(function(m0){
+        obs("SetInputMute",{inputName:mun,inputMuted:muo}).then(function(r){
+          if(!r) fail("Couldn\u2019t "+(muo?"mute ":"unmute ")+mun+": "+lastErr);
+          else if(m0&&!!m0.inputMuted!==muo) pushUndo(muo?"mute":"unmute",function(){
+            obs("SetInputMute",{inputName:mun,inputMuted:!muo}).then(pushAudioList);
+          });
+          pushAudioList();
+        });
       });
       return;
     }
     if(p.cmd==="audiolist"){ pushAudioList(); return; }
     if(p.cmd==="vol"){
       var vn=p.name;
+      if(typeof p.db!=="number"||!isFinite(p.db)) return;
+      var vdb=(p.db<=-60)?-100:Math.min(26,p.db);           /* bottom of the fader = silence */
       obs("GetInputVolume",{inputName:vn}).then(function(v){
-        var prev=(v&&typeof v.inputVolumeDb==="number")?v.inputVolumeDb:0;
-        pushUndo("volume",function(){
-          obs("SetInputVolume",{inputName:vn,inputVolumeDb:prev}).then(pushAudioList);
+        obs("SetInputVolume",{inputName:vn,inputVolumeDb:vdb}).then(function(r){
+          if(!r) fail("Couldn\u2019t change "+vn+": "+lastErr);
+          else if(v&&typeof v.inputVolumeDb==="number"){
+            var prev=Math.max(-100,Math.min(26,v.inputVolumeDb));
+            pushUndo("volume",function(){
+              obs("SetInputVolume",{inputName:vn,inputVolumeDb:prev}).then(pushAudioList);
+            });
+          }
+          pushAudioList();
         });
-        obs("SetInputVolume",{inputName:vn,inputVolumeDb:p.db}).then(pushAudioList);
       });
       return;
     }
     if(p.cmd==="newscene"){
       var sn=(p.name||"").trim();
-      if(!sn){ send("said",{t:"Needs a name."}); return; }
+      if(!sn){ tell("Needs a name."); return; }
       obs("CreateScene",{sceneName:sn}).then(function(r){
-        if(!r){ send("said",{t:"Couldn\u2019t make that scene: "+(lastErr||"that name may already exist")}); return; }
+        if(!r){ tell("Couldn\u2019t make that scene: "+(lastErr||"that name may already exist")); return; }
         pushUndo("new scene",function(){ obs("RemoveScene",{sceneName:sn}).then(schedulePush); });
-        send("said",{t:"Made the scene \u201C"+sn+"\u201D."});
+        tell("Made the scene \u201C"+sn+"\u201D.");
         setRow("b_last","scene + "+sn);
         schedulePush();
       });
@@ -613,59 +773,57 @@ function runBridge(){
         : ["screen_capture","display_capture","monitor_capture","xshm_input"];
       var kind="";
       for(var ci=0;ci<want.length;ci++){ if(kinds.indexOf(want[ci])>-1){ kind=want[ci]; break; } }
-      if(!kind){ send("said",{t:"This OBS has no "+(p.what||"display")+" capture source."}); return; }
+      if(!kind){ tell("This OBS has no "+(p.what||"display")+" capture source."); return; }
       var cn=(p.name||"").trim()||((p.what==="window"?"Window":"Display")+" Capture");
       obs("CreateInput",{sceneName:p.scene,inputName:cn,inputKind:kind,
         inputSettings:{},sceneItemEnabled:true}).then(function(r){
-        if(!r){ send("said",{t:"Create failed: "+(lastErr||"unknown")}); return; }
+        if(!r){ tell("Create failed: "+(lastErr||"unknown")); return; }
         pushUndo("add capture",function(){ obs("RemoveInput",{inputName:cn}).then(schedulePush); });
         setRow("b_last","added "+cn);
         schedulePush();
-        listTargets(cn);
+        listTargets(cn,to);
       });
       return;
     }
-    if(p.cmd==="targets"){ listTargets(p.name); return; }
+    if(p.cmd==="targets"){ listTargets(p.name,to); return; }
     if(p.cmd==="settarget"){
       var tn=p.name, prop=p.prop, val=p.val;
-      obs("GetInputSettings",{inputName:tn}).then(function(si){
+      guard(tn,"leaving its settings alone",function(){ obs("GetInputSettings",{inputName:tn}).then(function(si){
         var prev=(si&&si.inputSettings&&si.inputSettings[prop]);
         var set={}; set[prop]=val;
         obs("SetInputSettings",{inputName:tn,inputSettings:set,overlay:true}).then(function(r){
-          if(!r){ send("said",{t:"Couldn\u2019t set that: "+(lastErr||"unknown")}); return; }
+          if(!r){ tell("Couldn\u2019t set that: "+(lastErr||"unknown")); return; }
           if(prev!==undefined){
             pushUndo("capture target",function(){
               var back={}; back[prop]=prev;
               obs("SetInputSettings",{inputName:tn,inputSettings:back,overlay:true}).then(schedulePush);
             });
           }
-          send("said",{t:"Pointed "+tn+" at that."});
+          tell("Pointed "+tn+" at that.");
           schedulePush();
         });
-      });
+      }); });
       return;
     }
     if(p.cmd==="geturl"){
       obs("GetInputSettings",{inputName:p.name}).then(function(si){
-        if(!si){ send("said",{t:"Couldn\u2019t read that source."}); return; }
+        if(!si){ tell("Couldn\u2019t read that source."); return; }
         if((si.inputKind||"").indexOf("browser")!==0){
-          send("said",{t:p.name+" isn\u2019t a browser source."}); return;
+          tell(p.name+" isn\u2019t a browser source."); return;
         }
         var ss=si.inputSettings||{};
-        send("url",{name:p.name,url:ss.url||"",w:ss.width||1920,h:ss.height||1080});
+        if(/^BRIDGE$/i.test(p.name)||isBridgeUrl(ss.url)){ fail("That\u2019s the bridge \u2014 its link has the OBS password in it, so it stays private."); return; }
+        reply("url",{name:p.name,url:ss.url||"",w:ss.width||1920,h:ss.height||1080});
       });
       return;
     }
     if(p.cmd==="seturl"){
       var un=p.name, nu=p.url;
-      if(/^BRIDGE$/i.test(un)){
-        send("said",{t:"That\u2019s the bridge \u2014 changing its URL would cut your connection."});
-        return;
-      }
+      guard(un,"changing its URL would cut your connection",function(){
       obs("GetInputSettings",{inputName:un}).then(function(si){
-        if(!si){ send("said",{t:"Couldn\u2019t read that source."}); return; }
+        if(!si){ tell("Couldn\u2019t read that source."); return; }
         if((si.inputKind||"").indexOf("browser")!==0){
-          send("said",{t:un+" isn\u2019t a browser source."}); return;
+          tell(un+" isn\u2019t a browser source."); return;
         }
         var was=si.inputSettings||{}, wasUrl=was.url||"";
         var wasW=was.width||1920, wasH=was.height||1080;
@@ -673,7 +831,7 @@ function runBridge(){
         var upd={url:nu};
         if(nw>=1&&nw<=16384&&nh>=1&&nh<=16384){ upd.width=nw; upd.height=nh; }
         obs("SetInputSettings",{inputName:un,inputSettings:upd,overlay:true}).then(function(r){
-          if(!r){ note("url failed: "+lastErr); return; }
+          if(!r){ fail("url failed: "+lastErr); return; }
           pushUndo("url",function(){
             obs("SetInputSettings",{inputName:un,inputSettings:{url:wasUrl,width:wasW,height:wasH},overlay:true}).then(function(){
               obs("PressInputPropertiesButton",{inputName:un,propertyName:"refreshnocache"});
@@ -682,29 +840,30 @@ function runBridge(){
           });
           obs("PressInputPropertiesButton",{inputName:un,propertyName:"refreshnocache"});
           setRow("b_last","url \u2192 "+un);
-          send("said",{t:"Updated "+un+(upd.width?" ("+upd.width+"\u00d7"+upd.height+")":"")+"."});
+          tell("Updated "+un+(upd.width?" ("+upd.width+"\u00d7"+upd.height+")":"")+".");
           schedulePush();
         });
+      });
       });
       return;
     }
     if(p.cmd==="order"){
       obs("GetSceneItemList",{sceneName:p.scene}).then(function(il){
         var list=((il&&il.sceneItems)||[]);
-        if(!list.length){ note("order: nothing here"); return; }
+        if(!list.length){ fail("Can\u2019t reorder: "+(il?"nothing in that scene":lastErr)); return; }
         var maxIdx=list.length-1, cur=null;
         list.forEach(function(it){ if(it.sceneItemId===p.id) cur=it.sceneItemIndex; });
-        if(cur===null){ note("order: source not found"); return; }
+        if(cur===null){ fail("Can\u2019t reorder: that source isn\u2019t in the scene any more"); schedulePush(); return; }
         var target=cur;
         if(typeof p.to==="number"&&isFinite(p.to)) target=Math.max(0,Math.min(maxIdx,Math.round(p.to)));
         else if(p.dir==="front") target=maxIdx;
         else if(p.dir==="back") target=0;
         else if(p.dir==="up") target=Math.min(maxIdx,cur+1);
         else if(p.dir==="down") target=Math.max(0,cur-1);
-        if(target===cur){ if(typeof p.to!=="number") send("said",{t:"Already at the "+(p.dir==="up"||p.dir==="front"?"front":"back")+"."}); return; }
+        if(target===cur){ if(typeof p.to!=="number") tell("Already at the "+(p.dir==="up"||p.dir==="front"?"front":"back")+"."); return; }
         var was=cur, sc=p.scene, iid=p.id;
         obs("SetSceneItemIndex",{sceneName:sc,sceneItemId:iid,sceneItemIndex:target}).then(function(r){
-          if(!r&&lastErr){ note("order failed: "+lastErr); return; }
+          if(!r){ fail("order failed: "+lastErr); schedulePush(); return; }
           pushUndo("layer",function(){
             obs("SetSceneItemIndex",{sceneName:sc,sceneItemId:iid,sceneItemIndex:was}).then(schedulePush);
           });
@@ -719,7 +878,7 @@ function runBridge(){
       obs("DuplicateSceneItem",{sceneName:p.scene,sceneItemId:p.id,destinationSceneName:dest})
       .then(function(r){
         if(!r||typeof r.sceneItemId!=="number"){
-          note("copy failed: "+(lastErr||"unknown"));
+          fail("copy failed: "+(lastErr||"unknown"));
           return;
         }
         var newId=r.sceneItemId;
@@ -727,32 +886,34 @@ function runBridge(){
           obs("RemoveSceneItem",{sceneName:dest,sceneItemId:newId}).then(schedulePush);
         });
         setRow("b_last","copied "+srcName+" \u2192 "+dest);
-        send("said",{t:"Copied \u201C"+srcName+"\u201D into \u201C"+dest+"\u201D."});
+        tell("Copied \u201C"+srcName+"\u201D into \u201C"+dest+"\u201D.");
         schedulePush();
       });
       return;
     }
     if(p.cmd==="reload"){
       var rnm=p.name||"";
-      if(/^BRIDGE$/i.test(rnm)){ note("refused: that\u2019s the bridge"); send("said",{t:"That\u2019s the bridge \u2014 refreshing it would cut your own connection."}); return; }
+      guard(rnm,"use \u201Cupdate bridge\u201D to reload it",function(){
       obs("GetInputSettings",{inputName:rnm}).then(function(si){
-        if(!si){ send("said",{t:"Couldn\u2019t read that source."}); return; }
+        if(!si){ tell("Couldn\u2019t read that source."); return; }
         if((si.inputKind||"").indexOf("browser")!==0){
-          send("said",{t:rnm+" isn\u2019t a browser source."}); return;
+          tell(rnm+" isn\u2019t a browser source."); return;
         }
         obs("PressInputPropertiesButton",{inputName:rnm,propertyName:"refreshnocache"}).then(function(r){
           note(r?("refreshed "+rnm):("refresh failed: "+lastErr));
-          send("said",{t:r?("Refreshed "+rnm):("Refresh failed: "+(lastErr||"unknown"))});
+          tell(r?("Refreshed "+rnm):("Refresh failed: "+(lastErr||"unknown")));
         });
+      });
       });
       return;
     }
     if(p.cmd==="getprops"){
       obs("GetInputSettings",{inputName:p.name}).then(function(si){
-        if(!si){ send("said",{t:"Couldn\u2019t read "+p.name+"."}); return; }
+        if(!si){ tell("Couldn\u2019t read "+p.name+"."); return; }
+        if(/^BRIDGE$/i.test(p.name)||isBridgeUrl((si.inputSettings||{}).url)){ fail("That\u2019s the bridge \u2014 its settings have the OBS password in them, so they stay private."); return; }
         var kind=si.inputKind||"";
         obs("GetInputDefaultSettings",{inputKind:kind}).then(function(ds){
-          send("props",{name:p.name,kind:kind,
+          reply("props",{name:p.name,kind:kind,
             settings:si.inputSettings||{},
             defaults:(ds&&ds.defaultInputSettings)||{}});
         });
@@ -761,30 +922,27 @@ function runBridge(){
     }
     if(p.cmd==="setprops"){
       var pn=p.name||"", obj=p.settings||{};
-      if(/^BRIDGE$/i.test(pn)){ send("said",{t:"Not the bridge."}); return; }
+      guard(pn,"changing its settings would cut your connection",function(){
       obs("GetInputSettings",{inputName:pn}).then(function(si){
-        if(!si){ send("said",{t:"Couldn\u2019t read "+pn+"."}); return; }
+        if(!si){ tell("Couldn\u2019t read "+pn+"."); return; }
         var was=si.inputSettings||{}, kind=si.inputKind||"";
         obs("SetInputSettings",{inputName:pn,inputSettings:obj,overlay:true}).then(function(r){
-          if(!r&&typeof lastErr!=="undefined"&&lastErr){ send("said",{t:"Failed: "+lastErr}); return; }
+          if(!r){ fail("Failed: "+lastErr); return; }
           pushUndo("properties "+pn,function(){
-            obs("SetInputSettings",{inputName:pn,inputSettings:was,overlay:false});
+            obs("SetInputSettings",{inputName:pn,inputSettings:was,overlay:false}).then(function(){
+              if(kind.indexOf("browser")===0) obs("PressInputPropertiesButton",{inputName:pn,propertyName:"refreshnocache"});
+              schedulePush();
+            });
           });
           if(kind.indexOf("browser")===0){
             obs("PressInputPropertiesButton",{inputName:pn,propertyName:"refreshnocache"});
           }
           note("properties "+pn);
-          send("said",{t:"Updated "+pn+"."});
+          tell("Updated "+pn+".");
+          schedulePush();
         });
       });
-      return;
-    }
-    if(p.cmd==="eye"){
-      eyeOn=!!p.on;
-      if(p.q) eyeQ=p.q;
-      clearInterval(eyeTimer); eyeTimer=null;
-      if(eyeOn){ shot(); eyeTimer=setInterval(shot,eyeEvery()); }
-      else setRow("b_shot","off");
+      });
       return;
     }
     if(p.cmd==="raw"){
@@ -794,7 +952,7 @@ function runBridge(){
           return obs("GetSceneItemTransform",{sceneName:p.scene,sceneItemId:it.sceneItemId})
             .then(function(r){ return {n:it.sourceName,t:(r&&r.sceneItemTransform)||null}; });
         })).then(function(all){
-          send("raw",{canvas:canvas.w+"x"+canvas.h,scene:p.scene,items:all});
+          reply("raw",{canvas:canvas.w+"x"+canvas.h,scene:p.scene,items:all});
         });
       });
       return;
@@ -818,59 +976,28 @@ function runBridge(){
         kind=pickKind("color_source");
         settings={width:Math.round(canvas.w/2),height:Math.round(canvas.h/2),color:4278190335};
       }
-      if(!kind){ note("this OBS has no "+p.kind+" source"); return; }
+      if(!kind){ fail("This OBS has no "+p.kind+" source."); return; }
       obs("CreateInput",{sceneName:p.scene,inputName:nm,inputKind:kind,
         inputSettings:settings,sceneItemEnabled:true}).then(function(r){
-        if(!r){ note("create failed: "+lastErr); return; }
+        if(!r){ fail("create failed: "+lastErr); return; }
         note("added "+nm);
-        pushUndo("add source",function(){ obs("RemoveInput",{inputName:nm}); });
+        pushUndo("add source",function(){ obs("RemoveInput",{inputName:nm}).then(schedulePush); });
         schedulePush();
       });
       return;
     }
-    if(p.cmd==="del"){
-      var dn=p.name, dsc=p.scene, did=p.id;
-      obs("GetInputSettings",{inputName:dn}).then(function(si){
-        var finish=function(savedT){
-          obs("RemoveInput",{inputName:dn}).then(function(r){
-            if(!r){ note("remove failed: "+lastErr); return; }
-            note("removed "+dn);
-            if(si&&si.inputKind){
-              pushUndo("delete",function(){
-                obs("CreateInput",{sceneName:dsc,inputName:dn,inputKind:si.inputKind,
-                  inputSettings:si.inputSettings||{},sceneItemEnabled:true}).then(function(cr){
-                  if(cr&&savedT){
-                    obs("SetSceneItemTransform",{sceneName:dsc,sceneItemId:cr.sceneItemId,
-                      sceneItemTransform:{positionX:savedT.positionX,positionY:savedT.positionY,
-                        scaleX:savedT.scaleX,scaleY:savedT.scaleY,
-                        alignment:savedT.alignment,
-                        boundsType:savedT.boundsType,boundsWidth:savedT.boundsWidth,
-                        boundsHeight:savedT.boundsHeight,boundsAlignment:savedT.boundsAlignment}});
-                  }
-                  schedulePush();
-                });
-              });
-            }
-            schedulePush();
-          });
-        };
-        if(did) obs("GetSceneItemTransform",{sceneName:dsc,sceneItemId:did})
-                  .then(function(tr){ finish(tr&&tr.sceneItemTransform); });
-        else finish(null);
-      });
-      return;
-    }
+    if(p.cmd==="del"){ removeItem(p.scene,p.id,fail,note); return; }
     if(p.cmd==="text"){
-      if(!textKind){ note("no text source available"); return; }
+      if(!textKind){ fail("This OBS has no text source."); return; }
       var tn="PRC_DROP_"+Date.now();
       obs("CreateInput",{sceneName:p.scene,inputName:tn,inputKind:textKind,
         inputSettings:{text:String(p.msg||""),font:{face:"Arial",size:p.size||96,style:"Bold"}},
         sceneItemEnabled:!p.staged}).then(function(r){
-        if(!r){ note("text failed: "+lastErr); return; }
+        if(!r){ fail("text failed: "+lastErr); return; }
         obs("SetSceneItemTransform",{sceneName:p.scene,sceneItemId:r.sceneItemId,
           sceneItemTransform:{alignment:0,positionX:canvas.w/2,positionY:canvas.h/2}});
-        if(p.staged){ send("made",{id:r.sceneItemId,name:tn,secs:p.secs||0}); }
-        else if(p.secs) setTimeout(function(){ obs("RemoveInput",{inputName:tn}).then(schedulePush); },p.secs*1000);
+        if(p.staged){ reply("made",{id:r.sceneItemId,name:tn,secs:p.secs||0}); }
+        else if(p.secs) armDrop(tn,p.secs);
         schedulePush();
       });
       return;
@@ -881,13 +1008,13 @@ function runBridge(){
         inputSettings:{is_local_file:false,input:String(p.url||""),looping:!!p.loop,
                        restart_on_activate:true,clear_on_media_end:true},
         sceneItemEnabled:!p.staged}).then(function(r){
-        if(!r){ note("media failed: "+lastErr); return; }
+        if(!r){ fail("media failed: "+lastErr); return; }
         obs("SetSceneItemTransform",{sceneName:p.scene,sceneItemId:r.sceneItemId,
           sceneItemTransform:{alignment:0,positionX:canvas.w/2,positionY:canvas.h/2,
             boundsType:"OBS_BOUNDS_SCALE_INNER",boundsAlignment:0,
             boundsWidth:Math.round(canvas.w*0.6),boundsHeight:Math.round(canvas.h*0.6)}});
-        if(p.staged){ send("made",{id:r.sceneItemId,name:mn,secs:p.secs||0}); }
-        else if(p.secs) setTimeout(function(){ obs("RemoveInput",{inputName:mn}).then(schedulePush); },p.secs*1000);
+        if(p.staged){ reply("made",{id:r.sceneItemId,name:mn,secs:p.secs||0}); }
+        else if(p.secs) armDrop(mn,p.secs);
         schedulePush();
       });
       return;
@@ -895,7 +1022,7 @@ function runBridge(){
     if(p.cmd==="nuke"){
       obs("GetInputList",{}).then(function(r){
         ((r&&r.inputs)||[]).forEach(function(i){
-          if((i.inputName||"").indexOf("PRC_DROP_")===0) obs("RemoveInput",{inputName:i.inputName});
+          if((i.inputName||"").indexOf("PRC_DROP_")===0) forgetDrop(i.inputName), obs("RemoveInput",{inputName:i.inputName});
         });
         setTimeout(schedulePush,400);
       });
@@ -903,59 +1030,64 @@ function runBridge(){
     }
     if(p.cmd==="undo"){
       var u=undoStack.pop();
-      if(!u){ note("nothing to undo"); send("undo",{n:0,last:""}); return; }
+      if(!u){ note("nothing to undo"); sendUndo(); return; }
       note("undid "+u.label);
       u.fn();
-      send("undo",{n:undoStack.length,last:undoStack.length?undoStack[undoStack.length-1].label:""});
+      sendUndo();
       setTimeout(schedulePush,300);
       return;
     }
     if(p.cmd==="scene"){
-      var wasScene=curScene;
-      if(wasScene&&wasScene!==p.scene){
-        pushUndo("scene change",function(){ obs("SetCurrentProgramScene",{sceneName:wasScene}); });
-      }
-      obs("SetCurrentProgramScene",{sceneName:p.scene}).then(schedulePush);
+      obs("GetSceneList",{}).then(function(sl){
+        var wasScene=(sl&&sl.currentProgramSceneName)||curScene;
+        obs("SetCurrentProgramScene",{sceneName:p.scene}).then(function(r){
+          if(!r) fail("Couldn\u2019t switch scene: "+lastErr);
+          else if(wasScene&&wasScene!==p.scene){
+            pushUndo("scene change",function(){ obs("SetCurrentProgramScene",{sceneName:wasScene}).then(schedulePush); });
+          }
+          schedulePush();
+        });
+      });
       return;
     }
     if(p.cmd==="vis"){
-      var wasOn=!p.on, vsc=p.scene, vid=p.id;
-      pushUndo(p.on?"show":"hide",function(){
-        obs("SetSceneItemEnabled",{sceneName:vsc,sceneItemId:vid,sceneItemEnabled:wasOn});
+      var vsc=p.scene, vid=p.id, von=!!p.on;
+      itemInfo(vsc,vid).then(function(it){
+        if(!it){ fail("That source isn\u2019t in the scene any more."); schedulePush(); return; }
+        function go(){
+          obs("SetSceneItemEnabled",{sceneName:vsc,sceneItemId:vid,sceneItemEnabled:von}).then(function(r){
+            if(!r) fail("Couldn\u2019t "+(von?"show ":"hide ")+it.name+": "+lastErr);
+            else if(it.on!==von) pushUndo(von?"show":"hide",function(){
+              obs("SetSceneItemEnabled",{sceneName:vsc,sceneItemId:vid,sceneItemEnabled:!von}).then(schedulePush);
+            });
+            schedulePush();
+          });
+        }
+        if(von) go(); else guard(it.name,"hiding it could cut your connection",go);
       });
-      obs("SetSceneItemEnabled",{sceneName:p.scene,sceneItemId:p.id,sceneItemEnabled:!!p.on}).then(schedulePush);
       return;
     }
     if(p.cmd==="box"){
       obs("GetSceneItemTransform",{sceneName:p.scene,sceneItemId:p.id}).then(function(r){
-        if(!r||!r.sceneItemTransform)return;
-        var t=r.sceneItemTransform;
-        var prevB={positionX:t.positionX,positionY:t.positionY,scaleX:t.scaleX,scaleY:t.scaleY,
-                   boundsWidth:t.boundsWidth,boundsHeight:t.boundsHeight};
-        var bsc=p.scene, bid=p.id, bt=t.boundsType||"OBS_BOUNDS_NONE";
-        pushUndo("resize",function(){
-          var back={positionX:prevB.positionX,positionY:prevB.positionY,
-                    scaleX:prevB.scaleX,scaleY:prevB.scaleY};
-          if(bt!=="OBS_BOUNDS_NONE"){ back.boundsWidth=prevB.boundsWidth; back.boundsHeight=prevB.boundsHeight; }
-          obs("SetSceneItemTransform",{sceneName:bsc,sceneItemId:bid,sceneItemTransform:back});
+        var t=r&&r.sceneItemTransform;
+        if(!t){ fail("Couldn\u2019t move that: "+(lastErr||"it isn\u2019t in the scene any more")); schedulePush(); return; }
+        if(![p.x,p.y,p.w,p.h].every(function(v){ return typeof v==="number"&&isFinite(v); })) return;
+        /* work from the difference, so a plain move never touches size, flip or rotation */
+        var g=geom(t), w=Math.max(8,p.w), h=Math.max(8,p.h), nt={}, sized=false;
+        var dw=0, dh=0;
+        if(g.sizedX&&Math.abs(p.w-Math.round(g.w))>1){ dw=w-g.w; if(g.bounded) nt.boundsWidth=Math.round(w); else nt.scaleX=t.scaleX*(w/g.w); sized=true; }
+        if(g.sizedY&&Math.abs(p.h-Math.round(g.h))>1){ dh=h-g.h; if(g.bounded) nt.boundsHeight=Math.round(h); else nt.scaleY=t.scaleY*(h/g.h); sized=true; }
+        nt.positionX=t.positionX+(p.x-Math.round(g.x))+g.kx*dw;
+        nt.positionY=t.positionY+(p.y-Math.round(g.y))+g.ky*dh;
+        var bsc=p.scene, bid=p.id, back={}, k;
+        for(k in nt) back[k]=t[k];
+        obs("SetSceneItemTransform",{sceneName:bsc,sceneItemId:bid,sceneItemTransform:nt}).then(function(r2){
+          if(!r2) fail("Couldn\u2019t move that: "+lastErr);
+          else pushUndo(sized?"resize":"move",function(){
+            obs("SetSceneItemTransform",{sceneName:bsc,sceneItemId:bid,sceneItemTransform:back}).then(schedulePush);
+          });
+          schedulePush();
         });
-        var w=Math.max(8,p.w||8), h=Math.max(8,p.h||8);
-        var nt={};
-        if(bt!=="OBS_BOUNDS_NONE"){
-          nt.boundsWidth=Math.round(w); nt.boundsHeight=Math.round(h);
-        }else{
-          var sw=(t.sourceWidth||0)-(t.cropLeft||0)-(t.cropRight||0);
-          var sh=(t.sourceHeight||0)-(t.cropTop||0)-(t.cropBottom||0);
-          if(sw>0) nt.scaleX=Math.max(.02,w/sw);
-          if(sh>0) nt.scaleY=Math.max(.02,h/sh);
-        }
-        var a=(typeof t.alignment==="number")?t.alignment:5;
-        var px=p.x, py=p.y;
-        if(a&2) px=p.x+w; else if(!(a&1)) px=p.x+w/2;
-        if(a&8) py=p.y+h; else if(!(a&4)) py=p.y+h/2;
-        nt.positionX=Math.round(px); nt.positionY=Math.round(py);
-        obs("SetSceneItemTransform",{sceneName:p.scene,sceneItemId:p.id,sceneItemTransform:nt})
-          .then(schedulePush);
       });
       return;
     }
@@ -965,9 +1097,6 @@ function runBridge(){
         var prev={positionX:r.sceneItemTransform.positionX,positionY:r.sceneItemTransform.positionY,
                   scaleX:r.sceneItemTransform.scaleX,scaleY:r.sceneItemTransform.scaleY};
         var psc=p.scene, pid=p.id;
-        pushUndo(p.cmd==="scale"?"resize":"move",function(){
-          obs("SetSceneItemTransform",{sceneName:psc,sceneItemId:pid,sceneItemTransform:prev});
-        });
         var t=r.sceneItemTransform, nt={};
         if(p.cmd==="place"){
           var pw2=(t.sourceWidth||0)*t.scaleX, ph2=(t.sourceHeight||0)*t.scaleY;
@@ -980,8 +1109,7 @@ function runBridge(){
         }
         if(p.cmd==="scale"){
           var f=1+(p.dir>0?SCALE_STEP:-SCALE_STEP);
-          nt.scaleX=Math.max(.05,t.scaleX*f);
-          nt.scaleY=Math.max(.05,t.scaleY*f);
+          nt.scaleX=t.scaleX*f; nt.scaleY=t.scaleY*f;       /* keeps a mirrored source mirrored */
         }
         if(p.cmd==="snap"){
           var w=(t.sourceWidth||0)*t.scaleX, h=(t.sourceHeight||0)*t.scaleY;
@@ -992,9 +1120,92 @@ function runBridge(){
           }[p.where]||[0,0];
           nt.positionX=pos[0]; nt.positionY=pos[1];
         }
-        obs("SetSceneItemTransform",{sceneName:p.scene,sceneItemId:p.id,sceneItemTransform:nt}).then(schedulePush);
+        obs("SetSceneItemTransform",{sceneName:p.scene,sceneItemId:p.id,sceneItemTransform:nt}).then(function(r2){
+          if(!r2) fail("Couldn\u2019t move that: "+lastErr);
+          else pushUndo(p.cmd==="scale"?"resize":"move",function(){
+            obs("SetSceneItemTransform",{sceneName:psc,sceneItemId:pid,sceneItemTransform:prev}).then(schedulePush);
+          });
+          schedulePush();
+        });
       });
     }
+  }
+
+  /* take a source off ONE scene, and remember enough to put it back as it was */
+  function removeItem(sc,id,fail,note){
+    itemInfo(sc,id).then(function(it){
+      if(!it){ fail("That source isn\u2019t in the scene any more."); schedulePush(); return; }
+      if(it.group){ fail(it.name+" is a group \u2014 remove it in OBS, because the deck can\u2019t undo that."); return; }
+      var n=it.name, q={inputName:n}, s={};
+      function get(type,data,key){ return obs(type,data).then(function(r){ s[key]=r; }); }
+      isSelf(n).then(function(y){
+        if(y){ fail("That\u2019s the bridge \u2014 deleting it would cut your connection."); return; }
+        Promise.all([
+          get("GetSceneItemTransform",{sceneName:sc,sceneItemId:id},"tr"),
+          get("GetSceneItemLocked",{sceneName:sc,sceneItemId:id},"lock"),
+          get("GetSceneItemBlendMode",{sceneName:sc,sceneItemId:id},"blend"),
+          get("GetInputSettings",q,"input"),          /* empty for a nested scene */
+          get("GetInputVolume",q,"vol"), get("GetInputMute",q,"mute"),
+          get("GetInputAudioMonitorType",q,"mon"), get("GetInputAudioSyncOffset",q,"sync"),
+          get("GetInputAudioTracks",q,"tracks"),
+          get("GetSourceFilterList",{sourceName:n},"filters")
+        ]).then(function(){
+          obs("RemoveSceneItem",{sceneName:sc,sceneItemId:id}).then(function(r){
+            if(!r){ fail("remove failed: "+lastErr); return; }
+            note("removed "+n+" from "+sc);
+            pushUndo("delete",function(){ restoreItem(sc,n,it,s); });
+            schedulePush();
+          });
+        });
+      });
+    });
+  }
+  function restoreItem(sc,n,it,s){
+    function lost(){ send("said",{t:"Couldn\u2019t put "+n+" back: "+lastErr}); schedulePush(); }
+    function place(id){
+      var o={sceneName:sc,sceneItemId:id}, t=s.tr&&s.tr.sceneItemTransform;
+      function put(type,k,v){ var d={sceneName:sc,sceneItemId:id}; d[k]=v; return obs(type,d); }
+      (t?put("SetSceneItemTransform","sceneItemTransform",savedTransform(t)):Promise.resolve(o)).then(function(r){
+        if(!r) send("said",{t:n+" is back, but not in its old spot: "+lastErr});
+        if(s.blend&&s.blend.sceneItemBlendMode) put("SetSceneItemBlendMode","sceneItemBlendMode",s.blend.sceneItemBlendMode);
+        if(s.lock&&s.lock.sceneItemLocked) put("SetSceneItemLocked","sceneItemLocked",true);
+        put("SetSceneItemIndex","sceneItemIndex",it.index).then(function(){
+          /* shown last, so it never flashes up in the wrong place */
+          if(it.on) put("SetSceneItemEnabled","sceneItemEnabled",true).then(schedulePush); else schedulePush();
+        });
+      });
+    }
+    /* still used in another scene (or it is a scene): just add it back here */
+    function again(){
+      return obs("CreateSceneItem",{sceneName:sc,sourceName:n,sceneItemEnabled:false});
+    }
+    obs("GetInputSettings",{inputName:n}).then(function(now){
+      if(now||!s.input){ again().then(function(r){ if(r) place(r.sceneItemId); else lost(); }); return; }
+      obs("CreateInput",{sceneName:sc,inputName:n,inputKind:s.input.inputKind,
+        inputSettings:s.input.inputSettings||{},sceneItemEnabled:false}).then(function(cr){
+        if(!cr){ lost(); return; }
+        if(s.vol&&typeof s.vol.inputVolumeDb==="number") obs("SetInputVolume",{inputName:n,inputVolumeDb:Math.max(-100,Math.min(26,s.vol.inputVolumeDb))});
+        if(s.mute) obs("SetInputMute",{inputName:n,inputMuted:!!s.mute.inputMuted});
+        if(s.mon&&s.mon.monitorType) obs("SetInputAudioMonitorType",{inputName:n,monitorType:s.mon.monitorType});
+        if(s.sync&&typeof s.sync.inputAudioSyncOffset==="number") obs("SetInputAudioSyncOffset",{inputName:n,inputAudioSyncOffset:s.sync.inputAudioSyncOffset});
+        if(s.tracks&&s.tracks.inputAudioTracks) obs("SetInputAudioTracks",{inputName:n,inputAudioTracks:s.tracks.inputAudioTracks});
+        var fl=((s.filters&&s.filters.filters)||[]).slice().sort(function(a,b){ return (a.filterIndex||0)-(b.filterIndex||0); });
+        var bad=0, chain=Promise.resolve();
+        fl.forEach(function(f){
+          chain=chain.then(function(){
+            return obs("CreateSourceFilter",{sourceName:n,filterName:f.filterName,filterKind:f.filterKind,filterSettings:f.filterSettings||{}});
+          }).then(function(r){
+            if(!r){ bad++; return; }
+            if(f.filterEnabled===false) obs("SetSourceFilterEnabled",{sourceName:n,filterName:f.filterName,filterEnabled:false});
+            return obs("SetSourceFilterIndex",{sourceName:n,filterName:f.filterName,filterIndex:f.filterIndex||0});
+          });
+        });
+        chain.then(function(){
+          if(bad) send("said",{t:n+" is back, but "+bad+" of its filters couldn\u2019t be restored."});
+          place(cr.sceneItemId);
+        });
+      });
+    });
   }
 
   function send(event,payload){
@@ -1003,25 +1214,19 @@ function runBridge(){
 
   channel=sb.channel(CHANNEL,{config:{broadcast:{self:false},presence:{key:"bridge"}}});
   SEAL.on(channel,"cmd",function(m){ handle(m.payload); });
-  channel.on("presence",{event:"sync"},function(){
-    var st=channel.presenceState(), f=false;
-    Object.keys(st).forEach(function(k){ st[k].forEach(function(x){ if(x.role==="deck") f=true; }); });
-    deckHere=f;
-    if(!f&&eyeTimer){ clearInterval(eyeTimer); eyeTimer=null; eyeOn=false; setRow("b_shot","off"); }
-    if(!f&&audioOn){
-      audioOn=false; clearInterval(meterTimer); meterTimer=null; meterPeaks={};
-      try{ ws.send(JSON.stringify({op:3,d:{eventSubscriptions:SUB_BASE}})); }catch(e){}
-    }
-    if(f) shot();
-  });
   channel.subscribe(function(st){
-    if(st==="SUBSCRIBED"){ channel.track({locked:SEAL.locked,role:"bridge",at:Date.now()}); setRow("b_rel","connected","ok"); pushState(); }
-    if(st==="CHANNEL_ERROR"||st==="TIMED_OUT"||st==="CLOSED"){
+    if(st==="SUBSCRIBED"){
+      clearTimeout(relTimer); relTimer=null;
+      channel.track({locked:SEAL.locked,role:"bridge",v:BUILD,at:Date.now()});
+      setRow("b_rel","connected","ok"); pushState();
+    }
+    if((st==="CHANNEL_ERROR"||st==="TIMED_OUT"||st==="CLOSED")&&!relTimer){
       setRow("b_rel","reconnecting","bad");
-      setTimeout(function(){ try{sb.removeChannel(channel);}catch(e){} location.reload(); },4000);
+      relTimer=setTimeout(function(){ location.reload(); },4000);
     }
   });
   obsConnect();
+  setInterval(applyWants,2000);               /* drops decks that went quiet */
   setInterval(function(){ if(obsReady&&deckHere) pushState(); },10000);
 }
 /* ==========================================================
