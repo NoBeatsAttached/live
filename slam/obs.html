@@ -55,6 +55,9 @@ body.bridge{background:transparent}
 .mapempty{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;
   font-size:13px;color:var(--dimmer)}
 .mapframe{position:absolute;inset:0;width:100%;height:100%;object-fit:fill;z-index:0}
+.map.stale .mapframe{opacity:.25;filter:grayscale(1)}
+.mapstale{position:absolute;left:0;right:0;top:0;z-index:6;background:var(--red);color:#0A0A0A;
+  font-size:12.5px;font-weight:500;text-align:center;padding:7px 10px;pointer-events:none}
 .mi{position:absolute;z-index:2;border:1px solid rgba(255,255,255,.42);border-radius:2px;
   overflow:hidden;cursor:grab;box-shadow:0 0 0 1px rgba(0,0,0,.55)}
 .mi b{display:inline-block;max-width:100%;font-size:11px;font-weight:400;color:#EDEDED;
@@ -107,7 +110,7 @@ body.bridge{background:transparent}
   background:var(--panel);border-radius:9px;padding:12px 14px;min-height:52px}
 .strip .who{font-size:14px;font-weight:500;color:var(--amber)}
 .strip .nums{font-size:12.5px;color:var(--dimmer);font-variant-numeric:tabular-nums}
-.strip .none{font-size:13px;color:var(--dimmer)}
+.strip .none,.strip .brnote{font-size:13px;color:var(--dimmer)}
 .ssel{background:var(--panel2);border:1px solid var(--line2);color:var(--dim);font:inherit;
   font-size:13px;padding:8px 10px;border-radius:7px;cursor:pointer;max-width:190px}
 .ssel:hover{color:var(--text);border-color:var(--dimmer)}
@@ -1029,7 +1032,13 @@ function runBridge(){
    ========================================================== */
 var PIN=localStorage.getItem("slam_pin")||"", ROLE=localStorage.getItem("slam_role")||"";
 if(PIN&&!IS_BRIDGE) SEAL.fetchKey(sb,PIN);
-var ST={ok:false,scenes:[],current:"",items:[],health:{},cw:1920,ch:1080};
+var MYID="", deckLive=false;      /* who this deck is; false while locked */
+function freshState(){ return {ok:false,scenes:[],current:"",items:[],health:{},cw:1920,ch:1080,build:0}; }
+var ST=freshState();
+var V_PRESENCE=23;                /* bridges older than this don't say their version */
+var chanSeq=0, reTimer=null, tickTimer=null, wantAt=0, closing=Promise.resolve();
+var bridgeOld=false, lastFrameAt=0, viewAskAt=0, faderHeld=false, audioDirty=false;
+var delArm={id:null,scene:"",until:0};
 var selId=null, bridgeUp=false, dragging=false, eyeOn=false, eyeQ="sharp", lastFrame=null;
 try{ var _q=localStorage.getItem("obs_eyeq"); if(_q==="soft"||_q==="sharp"||_q==="hd") eyeQ=_q; }catch(e){}
 var pending={}, pendNew={}, pendScene="", urlTarget="", tgtName="", tgtProp="";
@@ -1037,16 +1046,60 @@ var audioOn=false, audioRows=[], meters={}, lastMeter=0;
 var upAnchor=0, upTick=null, upManual=0, audioScanned=0, audioAnswered=false;
 function metersLive(){ return (Date.now()-lastMeter)<2500; }
 function hasPending(){ var k; for(k in pending) return true; for(k in pendNew) return true; return false; }
-function boxOf(it){ return pending[it.id]||{x:it.x,y:it.y,w:it.w,h:it.h}; }
+/* item ids are only unique inside one scene, so staged moves only count on the scene they were made on */
+function stagedHere(){ return !pendScene||pendScene===ST.current; }
+function boxOf(it){ return (stagedHere()&&pending[it.id])||{x:it.x,y:it.y,w:it.w,h:it.h}; }
+function stage(id,b){
+  if(!stagedHere()){ said("You have changes staged on \u201C"+pendScene+"\u201D. Commit or discard those first."); return false; }
+  pendScene=ST.current; pending[id]=b; return true;
+}
 
-function getRole(pin){ return sb.rpc("pq_role",{p_pin:pin}).then(function(r){var role=r.error?null:r.data; if(role==="owner"||role==="mod") return SEAL.fetchKey(sb,pin).then(function(){return role;}); return role;}); }
-function cmd(p){ if(channel){ if(!p.scene) p.scene=ST.current; try{ SEAL.send(channel,"cmd",p); }catch(e){} } }
+/* ---- never trust what arrives: force every field to the type we expect ---- */
+function num(v,d){ return (typeof v==="number"&&isFinite(v))?v:(d===undefined?0:d); }
+function str(v,max){ return (typeof v==="string"||typeof v==="number")?String(v).slice(0,max||300):""; }
+function arr(v){ return Array.isArray(v)?v:[]; }
+function cleanHealth(h){
+  var o={}, k; h=(h&&typeof h==="object")?h:{};
+  o.live=(h.live===true);
+  ["up","skipped","total","kbps","cpu","render","renderMissed","renderTotal","fps"].forEach(function(n){
+    k=h[n]; if(typeof k==="number"&&isFinite(k)) o[n]=k;
+  });
+  return o;
+}
+function cleanState(p){
+  var o=freshState(); if(!p||typeof p!=="object") return o;
+  o.ok=(p.ok===true); o.build=num(p.build); o.current=str(p.current);
+  o.cw=num(p.cw)>0?p.cw:1920; o.ch=num(p.ch)>0?p.ch:1080;
+  o.health=cleanHealth(p.health);
+  o.scenes=arr(p.scenes).slice(0,300).filter(function(n){ return typeof n==="string"; });
+  arr(p.items).slice(0,500).forEach(function(it){
+    if(!it||typeof it.id!=="number"||!isFinite(it.id)) return;
+    o.items.push({id:it.id,name:str(it.name),on:it.on!==false,br:it.br===true,
+      flipX:it.flipX===true,flipY:it.flipY===true,
+      x:num(it.x),y:num(it.y),w:num(it.w),h:num(it.h)});
+  });
+  return o;
+}
+
+function cmd(p){
+  if(!channel||!deckLive){ return; }
+  if(!SEAL.key()){ if(p.cmd!=="ping") said("Not sent \u2014 this deck hasn\u2019t got its key yet. Try again in a few seconds."); return; }
+  if(!p.scene) p.scene=ST.current;
+  p.from=MYID;
+  try{ SEAL.send(channel,"cmd",p); }catch(e){}
+}
+/* tell the bridge what this deck needs. It forgets us after 16s of silence,
+   so nothing gets stuck on, and everything comes back after a reconnect. */
+function sendWant(){
+  if(!channel||!deckLive) return;
+  wantAt=Date.now();
+  try{ SEAL.send(channel,"cmd",{cmd:"want",from:MYID,eye:eyeOn&&!document.hidden,q:eyeQ,audio:audioOn}); }catch(e){}
+}
+function sendBye(){
+  if(channel&&MYID) try{ SEAL.send(channel,"cmd",{cmd:"want",from:MYID,bye:true}); }catch(e){}
+}
 function el(id){ return document.getElementById(id); }
 var saidTimer=null;
-function cssEsc(s){
-  if(window.CSS&&CSS.escape) return CSS.escape(s);
-  return String(s).replace(/["\\]/g,"\\$&");
-}
 function said(t){
   var h=el("saidbar"); if(!h)return;
   h.textContent=t; h.style.display="block";
@@ -1055,106 +1108,207 @@ function said(t){
 }
 function sel(){ var f=null; ST.items.forEach(function(it){ if(it.id===selId) f=it; }); return f; }
 
+/* drop the current channel for good: its late callbacks are ignored (chanSeq) */
+function dropChannel(){
+  var old=channel;
+  channel=null; chanSeq++;
+  clearTimeout(reTimer); reTimer=null;
+  if(!old) return Promise.resolve();
+  try{ return Promise.resolve(sb.removeChannel(old)).then(function(){},function(){}); }
+  catch(e){ return Promise.resolve(); }
+}
+/* the library must finish removing the old channel before we may make a new one */
+function deckReconnect(){
+  var gone=dropChannel(), my=chanSeq;
+  gone.then(function(){ if(deckLive&&my===chanSeq) deckConnect(); });
+}
 function deckConnect(){
-  channel=sb.channel(CHANNEL,{config:{broadcast:{self:false},presence:{key:"deck-"+Math.random().toString(36).slice(2,7)}}});
-  SEAL.watch(channel);
-  SEAL.on(channel,"state",function(m){ ST=m.payload||ST; paint(); });
-  SEAL.on(channel,"undo",function(m){
+  var my=++chanSeq, ch=sb.channel(CHANNEL,{config:{broadcast:{self:false},presence:{key:"deck-"+MYID}}});
+  channel=ch;
+  function on(ev,fn){
+    SEAL.on(ch,ev,function(m){
+      if(my!==chanSeq||!deckLive) return;
+      var p=m.payload; if(!p||typeof p!=="object") return;
+      if(p.to&&p.to!==MYID) return;          /* answer meant for another deck */
+      fn({payload:p});
+    });
+  }
+  SEAL.watch(ch);
+  on("state",function(m){
+    ST=cleanState(m.payload);
+    if(ST.ok&&pendScene===ST.current){       /* forget staged moves of things that are gone */
+      var have={}, k; ST.items.forEach(function(it){ have[it.id]=1; });
+      for(k in pending) if(!have[k]) delete pending[k];
+      if(!hasPending()) pendScene="";
+    }
+    paint();
+  });
+  on("undo",function(m){
     var b=el("undo"); if(!b||!m.payload)return;
-    var n=m.payload.n||0;
+    var n=num(m.payload.n);
     b.disabled=(n===0);
     b.className="undo"+(n?" armed":"");
-    b.textContent=n?("undo "+(m.payload.last||"")):"undo";
+    b.textContent=n?("undo "+str(m.payload.last,60)):"undo";
   });
-  SEAL.on(channel,"made",function(m){
-    if(!m.payload)return;
+  on("made",function(m){
+    var p=m.payload;
+    if(p.to!==MYID||typeof p.id!=="number") return;   /* only the deck that made a drop stages it */
     pendScene=pendScene||ST.current;
-    pendNew[m.payload.id]={name:m.payload.name,secs:m.payload.secs||0};
-    selId=m.payload.id;
+    pendNew[p.id]={name:str(p.name),secs:num(p.secs)};
+    selId=p.id;
     cmd({cmd:"ping"});
   });
   function showFrame(img){
-    if(!eyeOn) return;
-    lastFrame=img;
+    if(!eyeOn||typeof img!=="string"||!/^data:image\/[a-z+]+;base64,/i.test(img)) return;
+    lastFrame=img; lastFrameAt=Date.now(); paintStale();
     var im=document.querySelector(".mapframe");
     if(im) im.src=lastFrame; else paint();
   }
-  SEAL.on(channel,"shot",function(m){
-    if(!m.payload||!m.payload.img)return;
+  on("shot",function(m){
     showFrame(m.payload.img);
   });
   var parts={id:"",got:0,n:0,d:[]};
-  SEAL.on(channel,"shotp",function(m){
+  on("shotp",function(m){
     var p=m.payload; if(!p||!p.id||typeof p.d!=="string"||!(p.n>0&&p.n<20))return;
     if(parts.id!==p.id){ parts={id:p.id,got:0,n:p.n,d:new Array(p.n)}; }
     if(p.i>=0&&p.i<parts.n&&parts.d[p.i]===undefined){ parts.d[p.i]=p.d; parts.got++; }
     if(parts.got===parts.n){ var img=parts.d.join(""); parts={id:"",got:0,n:0,d:[]}; showFrame(img); }
   });
-  SEAL.on(channel,"audio",function(m){
-    if(!m.payload)return;
-    audioRows=m.payload.list||[];
-    audioScanned=m.payload.scanned||0;
+  on("audio",function(m){
+    audioRows=arr(m.payload.list).slice(0,200).filter(function(a){ return a&&typeof a.name==="string"&&typeof a.db==="number"; })
+      .map(function(a){ return {name:a.name,db:num(a.db,-100),muted:a.muted===true}; });
+    audioScanned=num(m.payload.scanned);
     audioAnswered=true;
     paintAudio();
   });
-  SEAL.on(channel,"meters",function(m){
-    meters=m.payload||{}; lastMeter=Date.now();
-    var k;
-    for(k in meters){
-      var bar=document.querySelector('.lvl i[data-n="'+cssEsc(k)+'"]');
-      if(bar){
-        var v=meters[k];
-        var db=(v>0)?20*Math.log(v)/Math.LN10:-60;
-        bar.style.height=Math.max(0,Math.min(100,((Math.max(-60,db)+60)/60)*100))+"%";
-      }
-    }
+  on("meters",function(m){
+    if(!audioOn) return;
+    meters=m.payload; lastMeter=Date.now();
+    showMeters();
     if(!document.querySelector(".fader")) paintAudio();
   });
-  SEAL.on(channel,"targets",function(m){
+  on("targets",function(m){
     if(!m.payload)return;
     var box=el("targetbar"); if(!box)return;
-    tgtName=m.payload.name; tgtProp=m.payload.prop;
+    tgtName=str(m.payload.name); tgtProp=str(m.payload.prop);
     el("tgtwho").textContent="Pick what "+tgtName+" should show";
     var sel2=el("tgtlist"); sel2.innerHTML="";
     var ph=document.createElement("option"); ph.value=""; ph.textContent="choose\u2026"; sel2.appendChild(ph);
-    (m.payload.items||[]).forEach(function(it){
+    arr(m.payload.items).forEach(function(it){
+      if(!it) return;
       var o=document.createElement("option");
-      o.value=JSON.stringify(it.v); o.textContent=it.n; sel2.appendChild(o);
+      o.value=JSON.stringify(it.v); o.textContent=str(it.n); sel2.appendChild(o);
     });
     box.style.display="block";
   });
-  SEAL.on(channel,"url",function(m){
+  on("url",function(m){
     if(!m.payload)return;
     var box=el("urlbar"); if(!box)return;
-    urlTarget=m.payload.name;
-    el("urlwho").textContent=m.payload.name;
-    el("urlfield").value=m.payload.url||"";
-    el("urlw").value=m.payload.w||1920; el("urlh").value=m.payload.h||1080;
+    urlTarget=str(m.payload.name);
+    el("urlwho").textContent=urlTarget;
+    el("urlfield").value=str(m.payload.url,8000);
+    el("urlw").value=num(m.payload.w)||1920; el("urlh").value=num(m.payload.h)||1080;
     box.style.display="block";
     el("urlfield").focus(); el("urlfield").select();
   });
-  SEAL.on(channel,"props",function(m){
+  on("props",function(m){
     if(m.payload) openProps(m.payload);
   });
-  SEAL.on(channel,"said",function(m){
-    if(m.payload&&m.payload.t) said(m.payload.t);
+  on("said",function(m){
+    if(m.payload.t) said(str(m.payload.t));
   });
-  SEAL.on(channel,"raw",function(m){
+  on("raw",function(m){
     var box=el("rawout"); if(!box||!m.payload)return;
     box.style.display="block"; box.value=JSON.stringify(m.payload); box.focus(); box.select();
   });
-  channel.on("presence",{event:"sync"},function(){
-    var st=channel.presenceState(), f=false;
-    Object.keys(st).forEach(function(k){ st[k].forEach(function(x){ if(x.role==="bridge") f=true; }); });
-    bridgeUp=f; paintStatus();
+  ch.on("presence",{event:"sync"},function(){
+    if(my!==chanSeq) return;
+    var st=ch.presenceState(), f=false, fresh=false, was=bridgeUp;
+    Object.keys(st).forEach(function(k){ arr(st[k]).forEach(function(x){
+      if(x&&x.role==="bridge"){ f=true; if(num(x.v)>=V_PRESENCE) fresh=true; }
+    }); });
+    bridgeUp=f; bridgeOld=f&&!fresh;
+    if(f&&!was) sendWant();                  /* bridge (re)started: ask again */
+    paintStatus(); paintStale();
   });
-  channel.subscribe(function(s){
-    if(s==="SUBSCRIBED"){ channel.track({locked:SEAL.locked,role:"deck",at:Date.now()}); cmd({cmd:"ping"}); paintStatus(); }
+  ch.subscribe(function(s){
+    if(my!==chanSeq) return;                 /* late news from a channel we already dropped */
+    if(s==="SUBSCRIBED"){
+      clearTimeout(reTimer); reTimer=null;   /* covers the library reconnecting by itself */
+      ch.track({locked:false,role:"deck",v:BUILD,at:Date.now()});
+      sendWant(); cmd({cmd:"ping"}); paintStatus();
+      return;
+    }
     if(s==="CHANNEL_ERROR"||s==="TIMED_OUT"||s==="CLOSED"){
-      bridgeUp=false; paintStatus();
-      setTimeout(function(){ try{sb.removeChannel(channel);}catch(e){} deckConnect(); },3000);
+      bridgeUp=false; bridgeOld=false; paintStatus(); paintStale();
+      if(!reTimer) reTimer=setTimeout(function(){ reTimer=null; if(my===chanSeq) deckReconnect(); },8000);
     }
   });
+}
+
+/* one clock for the whole deck, only while unlocked */
+function deckTick(){
+  if(!deckLive) return;
+  var now=Date.now();
+  if(now-wantAt>=5000){
+    if(!SEAL.key()) SEAL.fetchKey(sb,PIN);   /* first try may have hit a network blip */
+    sendWant();
+  }
+  if(audioOn&&lastMeter&&!metersLive()){ meters={}; showMeters(); }
+  paintStale();
+}
+function showMeters(){
+  Array.prototype.forEach.call(document.querySelectorAll(".lvl i[data-n]"),function(bar){
+    var k=bar.getAttribute("data-n");
+    var v=Object.prototype.hasOwnProperty.call(meters,k)?num(meters[k]):0;
+    var db=(v>0)?20*Math.log(v)/Math.LN10:-60;
+    bar.style.height=Math.max(0,Math.min(100,((Math.max(-60,db)+60)/60)*100))+"%";
+  });
+}
+/* a frozen picture must never pass for a live one */
+function paintStale(){
+  var mp=el("map"); if(!mp) return;
+  var b=mp.querySelector(".mapstale"), t="";
+  if(eyeOn){
+    var ref=Math.max(lastFrameAt,viewAskAt), age=Math.round((Date.now()-ref)/1000);
+    if(!bridgeUp||!ST.ok) t=bridgeUp?"OBS isn\u2019t connected":"the bridge is offline";
+    else if(age>=10) t=lastFrame?("no new picture for "+age+"s"):"no picture has arrived yet";
+  }
+  mp.classList.toggle("stale",!!t);
+  if(!t){ if(b) mp.removeChild(b); return; }
+  if(!b){ b=document.createElement("div"); b.className="mapstale"; mp.appendChild(b); }
+  b.textContent="NOT LIVE \u2014 "+t;
+}
+
+/* lock: forget everything this deck knows, on this page and in this browser */
+function lockDeck(why){
+  sendBye();
+  deckLive=false;
+  clearInterval(tickTimer); tickTimer=null;
+  clearInterval(upTick); upTick=null; upAnchor=0; upManual=0;
+  clearTimeout(saidTimer);
+  var old=channel;
+  channel=null; chanSeq++;
+  clearTimeout(reTimer); reTimer=null;
+  PIN="";ROLE="";
+  try{ localStorage.removeItem("slam_pin"); localStorage.removeItem("slam_role"); }catch(e){}
+  pending={}; pendNew={}; pendScene=""; selId=null; dragging=false; dragSrc=null;
+  audioOn=false; audioRows=[]; meters={}; lastMeter=0; audioAnswered=false; faderHeld=false; audioDirty=false;
+  eyeOn=false; lastFrame=null; lastFrameAt=0; viewAskAt=0;
+  urlTarget=""; tgtName=""; tgtProp=""; propTarget=""; propBase={}; propRaw=false;
+  bridgeUp=false; bridgeOld=false; ST=freshState(); delArm={id:null,scene:"",until:0};
+  var warn=document.getElementById("seal-warn"); if(warn) warn.parentNode.removeChild(warn);
+  /* give the goodbye a moment to leave, then drop the channel and the key.
+     Unlocking waits for this, so it can't collide with the new session. */
+  closing=new Promise(function(done){
+    setTimeout(function(){
+      SEAL.clear();
+      if(!old){ done(); return; }
+      try{ Promise.resolve(sb.removeChannel(old)).then(done,done); }catch(e){ done(); }
+    },300);
+  });
+  render();
+  if(why&&el("gerr")) el("gerr").textContent=why;
 }
 
 function paintStatus(){
@@ -1162,28 +1316,37 @@ function paintStatus(){
   var live=bridgeUp&&ST.ok;
   d.className="dot "+(live?"live":"dead");
   if(live){ s.className="scene"; s.textContent=ST.current||"connected"; }
-  else{ s.className="scene bad"; s.textContent=bridgeUp?"OBS not connected":"bridge offline"; }
+  else{ s.className="scene bad"; s.textContent=!bridgeUp?"bridge offline":(bridgeOld?"bridge needs an update":"OBS not connected"); }
 
   var w=el("stale");
   if(w){
-    var his=(ST.build||0);
-    var old=(live && his < BUILD);
+    var his=num(ST.build), silent=(bridgeUp&&bridgeOld);
+    var old=silent||(live && his < BUILD);
     w.style.display=old?"inline-block":"none";
     if(old){
-      w.textContent="BRIDGE v"+his+" \u2260 v"+BUILD+" \u2014 click to update";
-      w.title="His OBS is running bridge build "+his+", this deck is build "+BUILD+
-        ". Click to make the bridge reload itself. If nothing happens, his bridge is too old "+
-        "for that command \u2014 add &cb="+BUILD+" to the BRIDGE source URL in his OBS.";
+      w.style.cursor="pointer";
+      w.textContent=silent?"BRIDGE IS OUT OF DATE \u2014 click to update":("BRIDGE v"+his+" \u2260 v"+BUILD+" \u2014 click to update");
+      w.title="His OBS is running an older bridge than this deck. Click to make it reload itself. "+
+        "If this badge is still here after 15 seconds, open OBS on his computer, right-click the bridge "+
+        "browser source and choose Refresh.";
       w.onclick=function(){
-        cmd({cmd:"selfupdate"});
-        said("Told the bridge to reload. Give it a few seconds.");
+        /* a pre-encryption bridge can only read the old signed format */
+        if(silent) SEAL.sendOld(channel,"cmd",{cmd:"selfupdate"});
+        else cmd({cmd:"selfupdate"});
+        said("Told the bridge to reload. If the badge is still there in 15 seconds, refresh the bridge source in his OBS.");
       };
     }
   }
 }
 
+function newId(){
+  var a=new Uint8Array(8), s="", i; crypto.getRandomValues(a);
+  for(i=0;i<a.length;i++) s+=("0"+a[i].toString(16)).slice(-2);
+  return s;
+}
 function renderDeck(){
   if(!PIN||!ROLE){ renderGate(); return; }
+  MYID=newId(); deckLive=true;
   var owner=(ROLE==="owner");
   app.innerHTML=
   '<div class="wrap">'+
@@ -1289,9 +1452,10 @@ function renderDeck(){
     audioOn=!audioOn;
     this.className="eye"+(audioOn?" on":"");
     el("audiopanel").style.display=audioOn?"block":"none";
+    faderHeld=false; audioDirty=false;
     if(audioOn){ audioAnswered=false; audioRows=[]; }
     else{ audioRows=[]; meters={}; lastMeter=0; audioAnswered=false; el("audiopanel").innerHTML=""; }
-    cmd({cmd:"audio",on:audioOn});
+    sendWant();
     if(audioOn) paintAudio();
   };
   el("eye").onclick=function(){
@@ -1305,22 +1469,22 @@ function renderDeck(){
       if(fr&&fr.parentNode) fr.parentNode.removeChild(fr);
       paint();
     }
-    cmd({cmd:"eye",on:eyeOn,q:eyeQ});
+    viewAskAt=eyeOn?Date.now():0; lastFrameAt=0;
+    sendWant(); paintStale();
   };
-  document.addEventListener("visibilitychange",function(){
-    if(eyeOn) cmd({cmd:"eye",on:!document.hidden,q:eyeQ});
-  });
   el("eyeq").onclick=function(){
     eyeQ={soft:"sharp",sharp:"hd",hd:"soft"}[eyeQ]||"sharp";
     try{ localStorage.setItem("obs_eyeq",eyeQ); }catch(e){}
     this.textContent=eyeQ;
     this.className="eye qbtn"+(eyeQ!=="soft"?" on":"");
-    if(eyeOn) cmd({cmd:"eye",on:true,q:eyeQ});
+    if(eyeOn) sendWant();
   };
   el("refresh").onclick=function(e){ e.preventDefault(); cmd({cmd:"ping"}); };
   el("diag").onclick=function(e){ e.preventDefault(); cmd({cmd:"raw"}); };
   el("lock").onclick=function(e){ e.preventDefault();
-    PIN="";ROLE="";localStorage.removeItem("slam_pin");localStorage.removeItem("slam_role");render(); };
+    if(hasPending()&&!confirm("You have changes that aren't live yet. Lock and throw them away?")) return;
+    if(hasPending()) discardAll();
+    lockDeck(); };
 
   if(owner){
     el("dtoggle").onclick=function(){
@@ -1330,9 +1494,6 @@ function renderDeck(){
     wireBuild(); wireDrop();
   }
 
-  window.onbeforeunload=function(){
-    if(hasPending()) return "You have changes that aren't live yet.";
-  };
   el("tgtcancel").onclick=function(){ el("targetbar").style.display="none"; };
   el("tgtsave").onclick=function(){
     var raw=el("tgtlist").value;
@@ -1357,27 +1518,50 @@ function renderDeck(){
     if(e.key==="Escape"){ e.preventDefault(); el("urlcancel").click(); }
   };
 
+  wireMap(); wirePage(); wireProps();
+  paint(); paintStatus(); deckConnect();
+  clearInterval(tickTimer); tickTimer=setInterval(deckTick,1000);
+}
+
+/* ---------- page-wide listeners: installed ONCE, and dead while locked ---------- */
+var pageWired=false;
+function wirePage(){
+  if(pageWired) return;
+  pageWired=true;
+  window.addEventListener("beforeunload",function(e){
+    if(deckLive&&hasPending()){ e.preventDefault(); e.returnValue="You have changes that aren't live yet."; return e.returnValue; }
+  });
+  window.addEventListener("pagehide",function(){ if(deckLive) sendBye(); });
+  document.addEventListener("visibilitychange",function(){
+    if(!deckLive) return;
+    if(!document.hidden&&eyeOn) viewAskAt=Date.now();
+    sendWant(); paintStale();
+  });
+  function letGo(){ if(!faderHeld) return; faderHeld=false; setTimeout(function(){ if(audioDirty) paintAudio(); },0); }
+  window.addEventListener("pointerup",letGo);
+  window.addEventListener("pointercancel",letGo);
+  window.addEventListener("blur",letGo);
   document.addEventListener("click",function(e){
-    var t=e.target; if(!t||!t.getAttribute) return;
+    var t=e.target; if(!deckLive||!t||!t.getAttribute) return;
     var d=t.getAttribute("data-sz"); if(!d) return;
     var a=d.split("|"), wh=a[1].split("x"), pre=a[0].replace(/[wh]$/,"");
     el(pre+"w").value=wh[0]; el(pre+"h").value=wh[1];
   });
-  wireMap(); wireKeys(); wireProps();
-  paint(); paintStatus(); deckConnect();
-}
-
-/* ---------- keyboard ---------- */
-function wireKeys(){
   document.addEventListener("keydown",function(e){
-    var t=e.target.tagName;
-    if(t==="INPUT"||t==="TEXTAREA")return;
-    if(e.key==="Enter"){ if(hasPending()){ commitAll(); e.preventDefault(); } return; }
+    if(!deckLive||e.ctrlKey||e.metaKey||e.altKey) return;
+    var n=e.target||{}, t=n.tagName||"";
+    if(t==="INPUT"||t==="TEXTAREA"||t==="SELECT"||n.isContentEditable)return;
+    if(e.key==="Enter"){
+      if(t==="BUTTON"||t==="A"||e.repeat) return;
+      if(hasPending()){ commitAll(); e.preventDefault(); } return; }
     if(e.key==="Escape"){ if(hasPending()) discardAll(); else { selId=null; paint(); } return; }
-    if(e.key==="u"||e.key==="U"){ cmd({cmd:"undo"}); return; }
+    if(e.key==="u"||e.key==="U"){ if(!e.repeat) cmd({cmd:"undo"}); return; }
     var s=sel();
     if(!s)return;
-    if(e.key==="h"||e.key==="H"){ cmd({cmd:"vis",id:s.id,on:!s.on}); return; }
+    if(e.key==="h"||e.key==="H"){
+      if(e.repeat) return;
+      if(s.br){ said("That\u2019s the bridge \u2014 hiding it could cut off the deck."); return; }
+      cmd({cmd:"vis",id:s.id,on:!s.on}); return; }
     var step=e.shiftKey?NUDGE*5:NUDGE, dx=0, dy=0;
     if(e.key==="ArrowLeft") dx=-step;
     if(e.key==="ArrowRight") dx=step;
@@ -1385,8 +1569,7 @@ function wireKeys(){
     if(e.key==="ArrowDown") dy=step;
     if(dx||dy){
       var b=boxOf(s);
-      pendScene=pendScene||ST.current;
-      pending[s.id]={x:b.x+dx,y:b.y+dy,w:b.w,h:b.h};
+      stage(s.id,{x:b.x+dx,y:b.y+dy,w:b.w,h:b.h});
       paint(); e.preventDefault();
     }
   });
@@ -1533,14 +1716,12 @@ function wireMap(){
       var dx=(e.clientX-drag.ox)/drag.r.width*cw;
       var dy=(e.clientY-drag.oy)/drag.r.height*ch;
       if(Math.abs(dx)>1||Math.abs(dy)>1){
-        pendScene=pendScene||ST.current;
         var mb=drag.last||{x:Math.round(drag.x0+dx),y:Math.round(drag.y0+dy),
                            w:Math.round(drag.w0),h:Math.round(drag.h0)};
-        pending[drag.id]={x:mb.x,y:mb.y,w:mb.w,h:mb.h};
+        stage(drag.id,{x:mb.x,y:mb.y,w:mb.w,h:mb.h});
       }
     }else if(drag.last){
-      pendScene=pendScene||ST.current;
-      pending[drag.id]={x:drag.last.x,y:drag.last.y,w:drag.last.w,h:drag.last.h};
+      stage(drag.id,{x:drag.last.x,y:drag.last.y,w:drag.last.w,h:drag.last.h});
     }
     drag=null; dragging=false;
     paint();
@@ -1550,18 +1731,18 @@ function wireMap(){
 }
 var propTarget="", propBase={}, propRaw=false;
 function pEsc(t){ return String(t==null?"":t).replace(/&/g,"&amp;").replace(/</g,"&lt;")
-  .replace(/>/g,"&gt;").replace(/"/g,"&quot;"); }
+  .replace(/>/g,"&gt;").replace(/"/g,"&quot;").replace(/'/g,"&#39;"); }
 function pBig(k,v){ return (k==="css"||k==="text"||String(v).length>70); }
 function openProps(d){
   var box=el("propbar"); if(!box)return;
-  propTarget=d.name||"";
+  propTarget=str(d.name);
   propRaw=false;
   propBase={};
   var k, defs=d.defaults||{}, cur=d.settings||{};
   for(k in defs) propBase[k]=defs[k];
   for(k in cur) propBase[k]=cur[k];
   el("propwho").textContent=propTarget;
-  el("propkind").textContent=d.kind||"";
+  el("propkind").textContent=str(d.kind);
   renderProps();
   box.style.display="block";
 }
@@ -1631,9 +1812,8 @@ function liveNums(x,y,w,h){
 
 function resizeBy(s,f){
   var b=boxOf(s);
-  pendScene=pendScene||ST.current;
   var nw=Math.max(8,Math.round(b.w*f)), nh=Math.max(8,Math.round(b.h*f));
-  pending[s.id]={x:Math.round(b.x+(b.w-nw)/2),y:Math.round(b.y+(b.h-nh)/2),w:nw,h:nh};
+  stage(s.id,{x:Math.round(b.x+(b.w-nw)/2),y:Math.round(b.y+(b.h-nh)/2),w:nw,h:nh});
   paint();
 }
 function paintCommit(){
@@ -1646,7 +1826,7 @@ function paintCommit(){
   var off=(pendScene&&pendScene!==ST.current);
   c.className="commit"+(off?" off":"");
   c.innerHTML='<span class="msg">'+n+(n===1?" change":" changes")+' not live yet'+
-    (off?(' \u2014 staged on \u201C'+pendScene+'\u201D'):'')+'</span>'+
+    (off?(' \u2014 staged on \u201C'+pEsc(pendScene)+'\u201D'):'')+'</span>'+
     '<span class="spacer"></span>'+
     '<button class="cbtn quiet" id="cdiscard">discard</button>'+
     '<button class="cbtn" id="ccommit">put it on screen</button>';
@@ -1727,12 +1907,14 @@ function wireDrop(){
   el("d_send").onclick=function(){
     var v=el("d_text").value.trim();
     if(!v){ dnote("Type something first"); return; }
+    if(!stagedHere()){ dnote("Commit or discard the changes on the other scene first"); return; }
     cmd({cmd:"text",msg:v,secs:secs,staged:true}); el("d_text").value="";
     dnote("Placed off-air \u2014 position it, then commit");
   };
   el("d_play").onclick=function(){
     var v=el("d_url").value.trim();
     if(!/^https?:\/\//i.test(v)){ dnote("Needs a direct http link"); return; }
+    if(!stagedHere()){ dnote("Commit or discard the changes on the other scene first"); return; }
     cmd({cmd:"media",url:v,secs:secs,staged:true}); el("d_url").value="";
     dnote("Placed off-air \u2014 position it, then commit");
   };
@@ -1741,7 +1923,7 @@ function wireDrop(){
 
 /* ---------- paint ---------- */
 function paint(){
-  if(dragging) return;
+  if(dragging||!deckLive) return;
   paintStatus();
   paintCommit();
 
@@ -1836,9 +2018,9 @@ function paint(){
     ST.items.slice().reverse().forEach(function(it){
       var d=document.createElement("div");
       var stray=((it.x+it.w<0)||(it.y+it.h<0)||(it.x>cw)||(it.y>ch));
-      var bx=boxOf(it), isPend=!!(pending[it.id]||pendNew[it.id]);
+      var bx=boxOf(it), isPend=stagedHere()&&!!(pending[it.id]||pendNew[it.id]);
       var tiny=((bx.w||0)/cw<0.10)||((bx.h||0)/ch<0.10);
-      d.className="mi"+(it.id===selId?" sel":"")+(it.on||pendNew[it.id]?"":" off")+
+      d.className="mi"+(it.id===selId?" sel":"")+(it.on||(stagedHere()&&pendNew[it.id])?"":" off")+
         (stray?" stray":"")+(isPend?" pend":"")+(tiny?" tiny":"");
       d.setAttribute("data-id",it.id);
       d.setAttribute("data-x",bx.x||0); d.setAttribute("data-y",bx.y||0);
@@ -1858,8 +2040,10 @@ function paint(){
     });
   }
 
+  paintStale();
+
   var sr=el("srcs");
-  if(sr){
+  if(sr&&dragSrc==null){            /* don't rebuild the pills under someone's drag */
     sr.innerHTML="";
     if(ST.items.length){
       var lbl=document.createElement("span");
@@ -1867,9 +2051,7 @@ function paint(){
       lbl.textContent="front \u2192 back (drag to reorder):";
       sr.appendChild(lbl);
     }
-    var found=false, n=ST.items.length;
-    ST.items.forEach(function(it,pos){
-      if(it.id===selId) found=true;
+    ST.items.forEach(function(it){
       var b=document.createElement("button");
       b.className="pill"+(it.id===selId?" sel":"")+(it.on?"":" hidden");
       b.textContent=it.name;
@@ -1877,7 +2059,7 @@ function paint(){
       /* drag a pill onto another to put it in that spot (left = front) */
       b.draggable=true;
       b.addEventListener("dragstart",function(e){ dragSrc=it.id; b.classList.add("dragging"); try{ e.dataTransfer.effectAllowed="move"; e.dataTransfer.setData("text/plain",String(it.id)); }catch(x){} });
-      b.addEventListener("dragend",function(){ dragSrc=null; b.classList.remove("dragging"); [].forEach.call(sr.querySelectorAll(".dropl,.dropr"),function(x){ x.classList.remove("dropl","dropr"); }); });
+      b.addEventListener("dragend",function(){ dragSrc=null; b.classList.remove("dragging"); paint(); });
       b.addEventListener("dragover",function(e){ if(dragSrc==null||dragSrc===it.id) return; e.preventDefault();
         var r=b.getBoundingClientRect(), left=(e.clientX<r.left+r.width/2);
         b.classList.toggle("dropl",left); b.classList.toggle("dropr",!left); });
@@ -1885,23 +2067,28 @@ function paint(){
       b.addEventListener("drop",function(e){
         e.preventDefault(); b.classList.remove("dropl","dropr");
         if(dragSrc==null||dragSrc===it.id) return;
-        var from=-1; ST.items.forEach(function(x,k){ if(x.id===dragSrc) from=k; });
-        if(from<0) return;
+        /* the list may have changed during the drag: look both up fresh */
+        var from=-1, pos=-1, n=ST.items.length;
+        ST.items.forEach(function(x,k){ if(x.id===dragSrc) from=k; if(x.id===it.id) pos=k; });
+        dragSrc=null;
+        if(from<0||pos<0){ paint(); return; }
         var r=b.getBoundingClientRect(), left=(e.clientX<r.left+r.width/2);
         var to=left?pos:pos+1; if(from<to) to--;          /* new spot in the front-to-back list */
-        if(to===from) return;
+        if(to===from){ paint(); return; }
         var moved=ST.items.splice(from,1)[0]; ST.items.splice(to,0,moved); paint();   /* show it right away */
         cmd({cmd:"order",id:moved.id,to:n-1-to});
       });
       sr.appendChild(b);
     });
-    if(!found) selId=null;
   }
+  if(!sel()&&!(stagedHere()&&pendNew[selId])) selId=null;
 
   var st=el("strip");
   if(st){
-    st.innerHTML="";
-    var s=sel();
+    var s=sel(), ae=document.activeElement;
+    /* don't slam the "copy to" list shut while someone is choosing */
+    if(s&&ae&&ae.className==="ssel"&&st.contains(ae)&&st.getAttribute("data-id")===String(s.id)) return;
+    st.innerHTML=""; st.setAttribute("data-id",s?String(s.id):"");
     if(!s){
       st.innerHTML='<span class="none">Nothing selected \u2014 click a box, or a name below</span>';
       return;
@@ -1918,11 +2105,10 @@ function paint(){
       b.className="sbtn"+(cls?" "+cls:""); b.textContent=txt; b.onclick=fn;
       st.appendChild(b); return b;
     }
-    sb2(s.on?"hide":"show",function(){ cmd({cmd:"vis",id:s.id,on:!s.on}); });
+    if(!s.br) sb2(s.on?"hide":"show",function(){ cmd({cmd:"vis",id:s.id,on:!s.on}); });
     sb2("center",function(){
       var b=boxOf(s), cw2=ST.cw||1920, ch2=ST.ch||1080;
-      pendScene=pendScene||ST.current;
-      pending[s.id]={x:Math.round((cw2-b.w)/2),y:Math.round((ch2-b.h)/2),w:b.w,h:b.h}; paint();
+      stage(s.id,{x:Math.round((cw2-b.w)/2),y:Math.round((ch2-b.h)/2),w:b.w,h:b.h}); paint();
     });
     sb2("\u2912 front",function(){ cmd({cmd:"order",id:s.id,dir:"front"}); });
     sb2("\u2191 raise",function(){ cmd({cmd:"order",id:s.id,dir:"up"}); });
@@ -1945,35 +2131,45 @@ function paint(){
         var dest=pick.value;
         cmd({cmd:"copyto",id:s.id,name:s.name,dest:dest});
         said("Copying \u201C"+s.name+"\u201D into \u201C"+dest+"\u201D\u2026");
-        pick.value="";
+        pick.value=""; pick.blur(); paint();
       };
+      pick.onblur=function(){ setTimeout(function(){ if(deckLive) paint(); },0); };
       wrap.appendChild(pick);
       st.appendChild(wrap);
     }
 
-    sb2("link",function(){
-      cmd({cmd:"geturl",name:s.name});
-      said("Reading "+s.name+"\u2026");
-    });
-
-    sb2("properties",function(){
-      cmd({cmd:"getprops",name:s.name});
-      said("Reading "+s.name+" properties\u2026");
-    });
-
-    var rb=sb2("reload",function(){
-      if(/^BRIDGE$/i.test(s.name)){ rb.textContent="not the bridge"; setTimeout(function(){ rb.textContent="reload"; },2200); return; }
-      cmd({cmd:"reload",name:s.name});
-      rb.textContent="sent"; setTimeout(function(){ rb.textContent="reload"; },1600);
-    });
+    if(!s.br){
+      sb2("link",function(){
+        cmd({cmd:"geturl",name:s.name});
+        said("Reading "+s.name+"\u2026");
+      });
+      sb2("properties",function(){
+        cmd({cmd:"getprops",name:s.name});
+        said("Reading "+s.name+" properties\u2026");
+      });
+      var rb=sb2("reload",function(){
+        cmd({cmd:"reload",name:s.name});
+        rb.textContent="sent"; setTimeout(function(){ rb.textContent="reload"; },1600);
+      });
+    }
     sb2("smaller",function(){ resizeBy(s,1-SCALE_STEP); });
     sb2("bigger",function(){ resizeBy(s,1+SCALE_STEP); });
-    if(ROLE==="owner"){
-      var armed=false, tm=null;
-      var db=sb2("delete",function(){
-        if(!armed){ armed=true; db.textContent="sure?"; db.className="sbtn warn";
-          tm=setTimeout(function(){ armed=false; db.textContent="delete"; db.className="sbtn warn"; },5000); return; }
-        clearTimeout(tm); cmd({cmd:"del",name:s.name,id:s.id}); selId=null;
+    if(s.br){
+      var bn=document.createElement("span"); bn.className="brnote";
+      bn.textContent="This is the bridge. It runs this deck, so hide, link, properties, reload and remove are off.";
+      st.appendChild(bn);
+    }else if(ROLE==="owner"){
+      /* kept outside this paint so a refresh doesn't disarm the button */
+      var armed=function(){ return delArm.id===s.id&&delArm.scene===ST.current&&Date.now()<delArm.until; };
+      var askTxt="sure? stays in other scenes";
+      var db=sb2(armed()?askTxt:"remove from scene",function(){
+        if(!armed()){
+          delArm={id:s.id,scene:ST.current,until:Date.now()+5000};
+          db.textContent=askTxt;
+          setTimeout(function(){ if(!armed()&&db.parentNode) db.textContent="remove from scene"; },5100);
+          return; }
+        delArm.id=null;
+        cmd({cmd:"del",name:s.name,id:s.id}); selId=null; paint();
       },"warn");
     }
   }
@@ -1982,14 +2178,18 @@ function paint(){
 function paintAudio(){
   var w=el("audiopanel");
   if(!w||!audioOn)return;
+  if(faderHeld){ audioDirty=true; return; }      /* someone is holding a fader: repaint when they let go */
+  audioDirty=false;
+  var af=document.activeElement, focusName=(af&&af.className==="fader")?af.getAttribute("data-f"):null;
+  var chs0=el("chs"), sx=chs0?chs0.scrollLeft:0;
   var live=metersLive();
   if(!audioRows.length){
-    var his=(ST.build||0);
+    var his=num(ST.build);
     var why;
     if(his<13) why="Audio needs bridge v13 or newer \u2014 his OBS is running v"+his+". Click the badge up top to update it.";
     else if(audioAnswered) why="Checked "+audioScanned+" sources on his end \u2014 none of them are audio. Try again once he\u2019s in OBS with his mic added.";
     else why="Waiting for his OBS\u2026";
-    w.innerHTML='<div class="mix"><div class="mixlab">Audio \u2014 '+why+'</div></div>';
+    w.innerHTML='<div class="mix"><div class="mixlab">Audio \u2014 '+pEsc(why)+'</div></div>';
     return;
   }
   w.innerHTML='<div class="mix"><div class="mixlab">Audio'+
@@ -2007,23 +2207,29 @@ function paintAudio(){
 
     if(live){
       var sl=document.createElement("input");
-      sl.type="range"; sl.className="fader";
+      sl.type="range"; sl.className="fader"; sl.setAttribute("data-f",a.name);
+      sl.onpointerdown=function(){ faderHeld=true; };
       sl.min="-60"; sl.max="0"; sl.step="0.5";
       sl.value=String(Math.max(-60,Math.min(0,a.db)));
       var db=document.createElement("div"); db.className="db";
       function show(v){ db.textContent=(v<=-60?"-inf":(v>0?"+":"")+v.toFixed(1)); }
       show(parseFloat(sl.value));
       sl.oninput=function(){ show(parseFloat(sl.value)); };
-      sl.onchange=function(){ cmd({cmd:"vol",name:a.name,db:parseFloat(sl.value)}); };
+      sl.onchange=function(){
+        var v=parseFloat(sl.value); if(v<=-60) v=-100;      /* bottom of the fader is real silence */
+        a.db=v; cmd({cmd:"vol",name:a.name,db:v});
+      };
       row.appendChild(sl); row.appendChild(db);
       var mb=document.createElement("button"); mb.type="button";
       mb.className="mbtn"+(a.muted?" on":"");
-      mb.textContent=a.muted?"muted":"mute";
+      mb.textContent=a.wait?"\u2026":(a.muted?"muted":"mute");
       mb.title=a.muted?"click to unmute":"click to mute";
       mb.onclick=function(){
-        a.muted=!a.muted;
-        cmd({cmd:"mute",name:a.name,on:a.muted});
-        paintAudio();
+        /* the label only changes when OBS confirms it */
+        if(a.wait) return;
+        a.wait=true; mb.textContent="\u2026";
+        cmd({cmd:"mute",name:a.name,on:!a.muted});
+        setTimeout(function(){ if(a.wait){ a.wait=false; if(audioOn&&audioRows.indexOf(a)>-1){ paintAudio(); said("OBS didn\u2019t confirm that mute."); } } },4000);
       };
       row.appendChild(mb);
     }else{
@@ -2033,7 +2239,10 @@ function paintAudio(){
       if(a.muted){ var tg=document.createElement("span"); tg.className="mtag"; tg.textContent="muted"; row.appendChild(tg); }
     }
     chs.appendChild(row);
+    if(live&&a.name===focusName) try{ sl.focus({preventScroll:true}); }catch(e){}
   });
+  chs.scrollLeft=sx;
+  showMeters();
 }
 
 /* ---------- gate ---------- */
@@ -2042,16 +2251,23 @@ function renderGate(){
     '<input class="tin" id="pin" type="password" placeholder="PIN">'+
     '<button class="btn" id="unlock">Unlock</button>'+
     '<div class="note" id="gerr"></div></div>';
+  var busy=false;
+  function msg(t){ if(el("gerr")) el("gerr").textContent=t; }
   function go(){
-    var v=el("pin").value.trim(); if(!v)return;
-    el("gerr").textContent="checking\u2026";
-    getRole(v).then(function(role){
-      if(role==="owner"||role==="mod"){
-        PIN=v;ROLE=role;
-        localStorage.setItem("slam_pin",v);localStorage.setItem("slam_role",role);
-        render();
-      }else{ el("gerr").textContent="Wrong PIN"; el("pin").value=""; }
-    }).catch(function(){ el("gerr").textContent="Can\u2019t reach the server"; });
+    var v=el("pin").value.trim(); if(!v||busy)return;
+    busy=true; msg("checking\u2026");
+    closing.then(function(){ return sb.rpc("pq_role",{p_pin:v}); }).then(function(r){
+      if(r.error) return "offline";
+      if(r.data!=="owner"&&r.data!=="mod") return "wrong";
+      return SEAL.fetchKey(sb,v).then(function(k){ return k?r.data:"offline"; });
+    }).then(function(role){
+      busy=false;
+      if(role==="wrong"){ msg("Wrong PIN"); if(el("pin")) el("pin").value=""; return; }
+      if(role==="offline"){ msg("Can\u2019t reach the server. Try again."); return; }
+      PIN=v;ROLE=role;
+      try{ localStorage.setItem("slam_pin",v);localStorage.setItem("slam_role",role); }catch(e){}
+      render();
+    },function(){ busy=false; msg("Can\u2019t reach the server. Try again."); });
   }
   el("unlock").onclick=go;
   el("pin").onkeydown=function(e){ if(e.key==="Enter") go(); };
@@ -2059,6 +2275,15 @@ function renderGate(){
 
 function render(){ if(IS_BRIDGE) runBridge(); else renderDeck(); }
 render();
+/* a saved PIN may have been changed since: check it, and lock if it's no longer good */
+if(!IS_BRIDGE&&PIN) (function(){
+  var was=PIN;
+  sb.rpc("pq_role",{p_pin:was}).then(function(r){
+    if(PIN!==was||!deckLive||r.error) return;
+    if(r.data!=="owner"&&r.data!=="mod") lockDeck("That PIN was changed. Enter the new one.");
+    else if(r.data!==ROLE){ ROLE=r.data; try{ localStorage.setItem("slam_role",ROLE); }catch(e){} said("Your access changed. Refresh this page."); }
+  },function(){});
+})();
 })();
 </script>
 </body>
