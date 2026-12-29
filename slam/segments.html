@@ -249,7 +249,6 @@ var sb=window.supabase.createClient(SUPABASE_URL,SUPABASE_ANON_KEY,{realtime:{pa
 
 /* own storage keys — not pq_*, slam_* or tk_* */
 var PIN=localStorage.getItem("sg_pin")||"", ROLE=localStorage.getItem("sg_role")||"";
-if(PIN) SEAL.fetchKey(sb,PIN);
 var IS_OVERLAY=(location.hash.replace("#","").toLowerCase()==="overlay");
 var q=new URLSearchParams(location.search);
 var channel=null, overlayUp=false;
@@ -324,7 +323,35 @@ function hourNow(){
 function swapNames(){ return (ST.swap.order||[]).filter(function(x){return String(x).trim();}); }
 
 /* ---------------- CONNECT ---------------- */
+/* one connection at a time. The library rejoins by itself after a blip; only if it hasn't
+   in 8 seconds do we throw the channel away and open a new one. Anything an old channel
+   still says (including "I'm closed", which removing it causes) is ignored. */
+var gen=0, reT=null;
+function connDown(){
+  overlayUp=false; if(!IS_OVERLAY) paintStatus();
+  if(reT) return;
+  reT=setTimeout(function(){
+    reT=null; gen++;
+    var old=channel, went=false; channel=null;
+    function go(){ if(went) return; went=true; connect(); }
+    try{ sb.removeChannel(old).then(go,go); }catch(e){}
+    setTimeout(go,2000);
+  },8000);
+}
+/* deck: a saved PIN is only good if it still gets us the key. Changed PIN = back to the
+   PIN screen; server unreachable = keep trying. */
+function ensureKey(){
+  if(IS_OVERLAY||SEAL.key()||!PIN) return;
+  SEAL.fetchKey(sb,PIN).then(function(k){
+    if(k){ if(channel) SEAL.send(channel,"req",{}); return; }
+    return sb.rpc("pq_role",{p_pin:PIN}).then(function(r){
+      if(!r.error&&!r.data){ localStorage.removeItem("sg_pin"); localStorage.removeItem("sg_role"); location.reload(); return; }
+      setTimeout(ensureKey,5000);
+    });
+  })["catch"](function(){ setTimeout(ensureKey,5000); });
+}
 function connect(){
+  var my=++gen;
   var key=IS_OVERLAY?"overlay":("deck-"+Math.random().toString(36).slice(2,7));
   channel=sb.channel(CHANNEL,{config:{broadcast:{self:false},presence:{key:key}}});
   if(!IS_OVERLAY) SEAL.watch(channel);
@@ -332,7 +359,10 @@ function connect(){
   SEAL.on(channel,"state",function(m){
     var p=m.payload;
     if(!p||!p.now||!p.bdm||!p.swap) return;
-    if((p.rev||0)<(ST.rev||0)) return;      /* older than what we have: a stale deck answered */
+    if((p.rev||0)<(ST.rev||0)){              /* older than ours: ignore it, and a deck sends back the newer one */
+      if(!IS_OVERLAY) SEAL.send(channel,"state",snapshot());
+      return;
+    }
     p.bdm.t=unwire(p.bdm.t||{}); p.swap.t=unwire(p.swap.t||{});
     ST=p; saveState();
     if(IS_OVERLAY) paintOverlay(); else paintDeck();
@@ -349,20 +379,21 @@ function connect(){
     try{ SEAL.send(channel,"state",snapshot()); }catch(e){}
   });
   channel.on("presence",{event:"sync"},function(){
-    if(IS_OVERLAY) return;
+    if(IS_OVERLAY||my!==gen) return;
     var st=channel.presenceState(), found=false;
     Object.keys(st).forEach(function(k){ st[k].forEach(function(x){ if(x.role==="overlay") found=true; }); });
     overlayUp=found; paintStatus();
   });
   channel.subscribe(function(status){
+    if(my!==gen) return;                       /* an old channel talking */
     if(status==="SUBSCRIBED"){
+      clearTimeout(reT); reT=null;
       channel.track({locked:SEAL.locked,role:IS_OVERLAY?"overlay":"deck",at:Date.now()});
       try{ SEAL.send(channel,"req",{}); }catch(e){}   /* overlay AND decks pull the newest state */
       if(!IS_OVERLAY) paintStatus();
     }
     if(status==="CHANNEL_ERROR"||status==="TIMED_OUT"||status==="CLOSED"){
-      overlayUp=false; if(!IS_OVERLAY) paintStatus();
-      setTimeout(function(){ try{sb.removeChannel(channel);}catch(e){} connect(); },3000);
+      connDown();
     }
   });
 }
@@ -618,7 +649,7 @@ function bootDeck(){
   $("dUpdate").onclick=function(){ location.replace(location.pathname+"?u="+Date.now()); };
   $("lock").onclick=function(){ localStorage.removeItem("sg_pin"); localStorage.removeItem("sg_role"); location.reload(); };
 
-  paintDeck(); paintStatus(); connect();
+  paintDeck(); paintStatus(); ensureKey(); connect();
   setInterval(tickDeck,250);
 }
 
@@ -633,7 +664,7 @@ function bootGate(){
     btn.textContent="CHECKING"; err.textContent="";
     getRole(v).then(function(role){
       if(role){
-        localStorage.setItem("sg_pin",v); localStorage.setItem("sg_role",role);
+        PIN=v; ROLE=role; localStorage.setItem("sg_pin",v); localStorage.setItem("sg_role",role);
         $("gate").style.display="none"; bootDeck();
       } else { err.textContent="NOT RECOGNISED"; btn.textContent="UNLOCK"; inp.value=""; }
     }).catch(function(){ err.textContent="CONNECTION FAILED"; btn.textContent="UNLOCK"; });
