@@ -211,7 +211,7 @@ button:disabled{opacity:.4;cursor:default}
 </div>
 
 <script src="../vendor/supabase-2.120.0.js"></script>
-<script src="seal.js?v=2"></script>
+<script src="seal.js?v=3"></script>
 <script>
 (function(){
 "use strict";
@@ -306,7 +306,7 @@ function connect(){
     if(my!==gen) return;                       /* an old channel talking */
     if(status==="SUBSCRIBED"){
       clearTimeout(reT); reT=null;
-      channel.track({locked:SEAL.locked,role:IS_OVERLAY?"overlay":"deck",at:Date.now()});
+      channel.track({locked:SEAL.locked,role:IS_OVERLAY?"overlay":"deck",v:SEAL.V,at:Date.now()});
       try{ SEAL.send(channel,"req",{}); }catch(e){}
       if(IS_OVERLAY) pubEnts(true); else paintStatus();
     }
@@ -408,7 +408,7 @@ function ircLine(line){
 
 /* ---- commands from the deck ---- */
 function onCmd(c){
-  if(c.k==="reload"){ location.reload(); return; }
+  if(c.k==="reload"){ SEAL.reload("",3); return; }
   if(c.k==="spin"){ startSpin(); return; }
   if(c.k==="redraw"){
     if(ENTS.phase!=="won"||!ENTS.winner) return;
@@ -583,8 +583,8 @@ function bootOverlay(){
    ================================================================ */
 function paintStatus(){
   var led=$("led"); if(!led) return;
-  led.className="led"+(overlayUp?" on":"");
-  $("statTxt").textContent=overlayUp?"OVERLAY LIVE":"OVERLAY OFF";
+  led.className="led"+(overlayUp&&!SEAL.oldOverlay?" on":"");
+  $("statTxt").textContent=overlayUp?(SEAL.oldOverlay?"OVERLAY NEEDS A REFRESH":"OVERLAY LIVE"):"OVERLAY OFF";
   var chatOk=overlayUp&&ENTS.chat;
   $("ledChat").className="led"+(chatOk?" on":"");
   $("chatTxt").textContent=overlayUp?(ENTS.chat?"READING CHAT":"CHAT CONNECTING"):"CHAT —";

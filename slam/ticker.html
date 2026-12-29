@@ -151,7 +151,7 @@ input[type=range]{width:100%;accent-color:var(--acc)}
 </div>
 
 <script src="../vendor/supabase-2.120.0.js"></script>
-<script src="seal.js?v=2"></script>
+<script src="seal.js?v=3"></script>
 <script>
 (function(){
 "use strict";
@@ -254,7 +254,7 @@ function connect(){
     if(my!==gen) return;                       /* an old channel talking */
     if(status==="SUBSCRIBED"){
       clearTimeout(reT); reT=null;
-      channel.track({locked:SEAL.locked,role:IS_OVERLAY?"overlay":"deck",at:Date.now()});
+      channel.track({locked:SEAL.locked,role:IS_OVERLAY?"overlay":"deck",v:SEAL.V,at:Date.now()});
       try{ SEAL.send(channel,"req",{}); }catch(e){}
       if(!IS_OVERLAY) paintStatus();
     }
@@ -351,8 +351,8 @@ function bootOverlay(){
 function paintStatus(){
   var led=document.getElementById("led"), t=document.getElementById("statTxt");
   if(!led) return;
-  led.className="led"+(overlayUp?" on":"");
-  t.textContent=overlayUp?"OVERLAY LIVE":"OVERLAY OFF";
+  led.className="led"+(overlayUp&&!SEAL.oldOverlay?" on":"");
+  t.textContent=overlayUp?(SEAL.oldOverlay?"OVERLAY NEEDS A REFRESH":"OVERLAY LIVE"):"OVERLAY OFF";
 }
 function pushState(){
   ST.rev=Math.max((ST.rev||0)+1,Date.now());

@@ -198,7 +198,7 @@ body.bridge{background:transparent}
 <div id="app"></div>
 
 <script src="../vendor/supabase-2.120.0.js"></script>
-<script src="seal.js?v=2"></script>
+<script src="seal.js?v=3"></script>
 <script>
 /* OBS CONTROL
    obs.html               -> control deck
@@ -292,10 +292,30 @@ function runBridge(){
   /* OBS event bits: everything but high-volume (2047) + audio meters (65536) */
   var SUB_BASE=2047, SUB_METERS=65536, meterTimer=null, meterPeaks={};
   var undoStack=[];
-  function pushUndo(label,fn){
-    undoStack.push({label:label,fn:fn});
+  /* fn does the undo and gives back null if OBS refused, or false if it already explained itself.
+     drop = the timed drop it belongs to, so the entry goes when the drop does */
+  function pushUndo(label,fn,drop){
+    undoStack.push({label:label,fn:fn,drop:drop||""});
     if(undoStack.length>25) undoStack.shift();
     sendUndo();
+  }
+  function forgetUndo(drop){
+    var n=undoStack.length;
+    undoStack=undoStack.filter(function(u){ return !u.drop||u.drop!==drop; });
+    if(undoStack.length!==n) sendUndo();
+  }
+  /* a deleted source comes back with a new id: older undo steps must follow it */
+  var newIds={};
+  function idKey(sc,id){ return JSON.stringify([sc,id]); }
+  function idNow(sc,id){
+    var n=0;
+    while(newIds.hasOwnProperty(idKey(sc,id))&&n++<50) id=newIds[idKey(sc,id)];
+    return id;
+  }
+  /* one undo step: send it, refresh the deck, pass on whether it worked */
+  function back(type,d){
+    if(d.sceneItemId!==undefined) d.sceneItemId=idNow(d.sceneName,d.sceneItemId);
+    return obs(type,d).then(function(r){ schedulePush(); return r; });
   }
   function sendUndo(){
     var n=undoStack.length;
@@ -388,7 +408,15 @@ function runBridge(){
       }
       if(m.op===5){ // something changed in OBS — refresh the deck
         var et=m.d.eventType||"";
-        if(/^Input(Created|NameChanged|SettingsChanged)$/.test(et)) findSelf();
+        var ed=m.d.eventData||{};
+        /* a clock or timer changes its text many times a second: only look for the bridge
+           again when the change could be about it, and refresh the deck slowly */
+        if(et==="InputSettingsChanged"){
+          if(selfNames[ed.inputName]||!ed.inputSettings||isBridgeUrl(ed.inputSettings.url)) findSelf();
+          if(deckHere) schedulePush(2000);
+          return;
+        }
+        if(/^Input(Created|NameChanged)$/.test(et)) findSelf();
         if(deckHere&&/Scene|SceneItem|Input/.test(et)) schedulePush();
         if(/^Input(MuteStateChanged|VolumeChanged|Created|Removed|NameChanged)$/.test(et)) scheduleAudio();
       }
@@ -405,9 +433,19 @@ function runBridge(){
     });
   }
 
-  var pushTimer=null;
-  function schedulePush(){ clearTimeout(pushTimer); pushTimer=setTimeout(pushState,250); }
-  function scheduleAudio(){ if(!audioOn)return; clearTimeout(audioTimer); audioTimer=setTimeout(pushAudioList,250); }
+  /* a timer that is already running is never pushed back, so constant changes can't starve it */
+  var pushTimer=null, pushDue=0;
+  function schedulePush(ms){
+    ms=(typeof ms==="number")?ms:250;
+    var due=Date.now()+ms;
+    if(pushTimer&&pushDue<=due) return;
+    clearTimeout(pushTimer); pushDue=due;
+    pushTimer=setTimeout(function(){ pushTimer=null; pushState(); },ms);
+  }
+  function scheduleAudio(){
+    if(!audioOn||audioTimer) return;
+    audioTimer=setTimeout(function(){ audioTimer=null; pushAudioList(); },250);
+  }
 
   /* ---------- which source is this page? never let a deck cut its own line ---------- */
   function isBridgeUrl(u){ return /obs\.html/i.test(u||"")&&/[?&]pw=/i.test(u||""); }
@@ -485,6 +523,7 @@ function runBridge(){
   function endDrop(name){
     clearTimeout(dropTimers[name]); delete dropTimers[name];
     if(!obsReady) return;                     /* still in the book: removed on reconnect */
+    forgetUndo(name);
     obs("RemoveInput",{inputName:name}).then(function(r){
       if(r||obsReady) dropBook(function(d){ delete d[name]; });
       schedulePush();
@@ -538,7 +577,7 @@ function runBridge(){
     }
     if(audio!==audioOn){
       audioOn=audio; meterPeaks={};
-      clearInterval(meterTimer); meterTimer=null; clearTimeout(audioTimer);
+      clearInterval(meterTimer); meterTimer=null; clearTimeout(audioTimer); audioTimer=null;
       if(obsReady){ try{ ws.send(JSON.stringify({op:3,d:{eventSubscriptions:subs()}})); }catch(e){} }
       if(audioOn) meterTimer=setInterval(sendMeters,180);
     }
@@ -580,37 +619,44 @@ function runBridge(){
     });
   }
 
+  var pushBusy=false, pushAgain=false;
   function pushState(){
-    var seq=++pushSeq;
-    if(!obsReady){ send("state",{ok:false,build:BUILD}); return; }
-    obs("GetSceneList",{}).then(function(sl){
-      if(!sl){ if(seq===pushSeq) send("state",{ok:false,build:BUILD}); return; }
-      var cur=sl.currentProgramSceneName;
-      curScene=cur;
-      var scenes=(sl.scenes||[]).map(function(s){return s.sceneName;}).reverse();
-      obs("GetSceneItemList",{sceneName:cur}).then(function(il){
-        var raw=((il&&il.sceneItems)||[]).slice().reverse();
-        var jobs=raw.map(function(it){
-          return obs("GetSceneItemTransform",{sceneName:cur,sceneItemId:it.sceneItemId})
-          .then(function(tr){
-            var g=geom((tr&&tr.sceneItemTransform)||it.sceneItemTransform||{});
-            var o={id:it.sceneItemId,name:it.sourceName,on:it.sceneItemEnabled!==false,
-                   x:Math.round(g.x),y:Math.round(g.y),w:Math.round(g.w),h:Math.round(g.h),
-                   flipX:g.flipX,flipY:g.flipY};
-            if(selfNames[it.sourceName]||/^BRIDGE$/i.test(it.sourceName)) o.br=true;
-            return o;
-          });
-        });
-        Promise.all(jobs).then(function(items){
-          pullHealth().then(function(h){
-            if(seq!==pushSeq) return;          /* a newer push is already on its way */
-            if(!obsReady){ send("state",{ok:false,build:BUILD}); return; }
-            send("state",{ok:true,scenes:scenes,current:cur,items:items,
-                          health:h,build:BUILD,cw:canvas.w,ch:canvas.h});
-          });
-        });
-      });
+    var seq, cur;
+    if(!obsReady){ pushSeq++; send("state",{ok:false,build:BUILD}); return; }
+    if(pushBusy){ pushAgain=true; return; }     /* finish this one, then send a fresh one */
+    pushBusy=true; pushAgain=false; seq=++pushSeq;
+    readState().then(function(st){
+      pushBusy=false;
+      if(seq===pushSeq) send("state",(st&&obsReady)?st:{ok:false,build:BUILD});
+      if(pushAgain){ pushAgain=false; schedulePush(); }
     });
+    function readState(){
+      return obs("GetSceneList",{}).then(function(sl){
+        if(!sl) return null;
+        cur=sl.currentProgramSceneName;
+        curScene=cur;
+        var scenes=(sl.scenes||[]).map(function(s){return s.sceneName;}).reverse();
+        return obs("GetSceneItemList",{sceneName:cur}).then(function(il){
+          var raw=((il&&il.sceneItems)||[]).slice().reverse();
+          return Promise.all(raw.map(function(it){
+            return obs("GetSceneItemTransform",{sceneName:cur,sceneItemId:it.sceneItemId})
+            .then(function(tr){
+              var g=geom((tr&&tr.sceneItemTransform)||it.sceneItemTransform||{});
+              var o={id:it.sceneItemId,name:it.sourceName,on:it.sceneItemEnabled!==false,
+                     x:Math.round(g.x),y:Math.round(g.y),w:Math.round(g.w),h:Math.round(g.h),
+                     flipX:g.flipX,flipY:g.flipY};
+              if(selfNames[it.sourceName]||/^BRIDGE$/i.test(it.sourceName)) o.br=true;
+              return o;
+            });
+          }));
+        }).then(function(items){
+          return pullHealth().then(function(h){
+            return {ok:true,scenes:scenes,current:cur,items:items,
+                    health:h,build:BUILD,cw:canvas.w,ch:canvas.h};
+          });
+        });
+      })["catch"](function(){ return null; });
+    }
   }
 
   function pushAudioList(){
@@ -632,8 +678,9 @@ function runBridge(){
     });
   }
 
-  function listTargets(name,to){
+  function listTargets(name,to,what){
     var props=["display_uuid","display","monitor_id","monitor","window","application","capture_source_list"];
+    if(what==="window") props.unshift(props.splice(4,1)[0]);
     var found=false;
     (function tryOne(i){
       if(i>=props.length||found){
@@ -708,22 +755,26 @@ function runBridge(){
     if(p.cmd==="ping"){ pushState(); sendUndo(); return; }
     if(p.cmd==="reveal"){
       var rn=p.name, rs=p.secs||0;
-      obs("SetSceneItemEnabled",{sceneName:p.scene,sceneItemId:p.id,sceneItemEnabled:true}).then(function(r){
-        if(!r){ fail("Couldn\u2019t put that on screen: "+lastErr); return; }
-        pushUndo("reveal",function(){ forgetDrop(rn); obs("RemoveInput",{inputName:rn}).then(schedulePush); });
-        if(rs) armDrop(rn,rs);
-        note("revealed "+rn);
-        schedulePush();
+      itemInfo(p.scene,p.id).then(function(it){
+        /* ids repeat between scenes, so the name has to match too */
+        if(!it||it.name!==rn){ fail("That drop isn\u2019t in \u201C"+p.scene+"\u201D any more, so nothing was shown."); schedulePush(); return; }
+        obs("SetSceneItemEnabled",{sceneName:p.scene,sceneItemId:p.id,sceneItemEnabled:true}).then(function(r){
+          if(!r){ fail("Couldn\u2019t put that on screen: "+lastErr); return; }
+          pushUndo("reveal",function(){ forgetDrop(rn); return back("RemoveInput",{inputName:rn}); },rn);
+          if(rs) armDrop(rn,rs);
+          note("revealed "+rn);
+          schedulePush();
+        });
       });
       return;
     }
     if(p.cmd==="selfupdate"){
       setRow("b_last","updating\u2026");
-      try{
-        var u=location.href.replace(/[?&]cb=\d+/,"");
-        u+=(u.indexOf("?")>-1?"&":"?")+"cb="+Date.now();
-        location.replace(u);
-      }catch(e){ send("said",{t:"Couldn\u2019t reload the bridge."}); }
+      var u=location.href.replace(/([?&])cb=\d+&?/,"$1").replace(/[?&]$/,"");
+      u+=(u.indexOf("?")>-1?"&":"?")+"cb="+Date.now();
+      SEAL.reload(u,3).then(function(up){
+        if(!up) fail("The site can\u2019t be reached from the OBS computer, so the bridge didn\u2019t reload. It\u2019s still running.");
+      });
       return;
     }
     if(p.cmd==="mute"){
@@ -732,7 +783,7 @@ function runBridge(){
         obs("SetInputMute",{inputName:mun,inputMuted:muo}).then(function(r){
           if(!r) fail("Couldn\u2019t "+(muo?"mute ":"unmute ")+mun+": "+lastErr);
           else if(m0&&!!m0.inputMuted!==muo) pushUndo(muo?"mute":"unmute",function(){
-            obs("SetInputMute",{inputName:mun,inputMuted:!muo}).then(pushAudioList);
+            return obs("SetInputMute",{inputName:mun,inputMuted:!muo}).then(function(r){ pushAudioList(); return r; });
           });
           pushAudioList();
         });
@@ -750,7 +801,7 @@ function runBridge(){
           else if(v&&typeof v.inputVolumeDb==="number"){
             var prev=Math.max(-100,Math.min(26,v.inputVolumeDb));
             pushUndo("volume",function(){
-              obs("SetInputVolume",{inputName:vn,inputVolumeDb:prev}).then(pushAudioList);
+              return obs("SetInputVolume",{inputName:vn,inputVolumeDb:prev}).then(function(r){ pushAudioList(); return r; });
             });
           }
           pushAudioList();
@@ -763,7 +814,18 @@ function runBridge(){
       if(!sn){ tell("Needs a name."); return; }
       obs("CreateScene",{sceneName:sn}).then(function(r){
         if(!r){ tell("Couldn\u2019t make that scene: "+(lastErr||"that name may already exist")); return; }
-        pushUndo("new scene",function(){ obs("RemoveScene",{sceneName:sn}).then(schedulePush); });
+        pushUndo("new scene",function(){
+          /* only ever take back an empty scene that isn't on stream */
+          return obs("GetSceneList",{}).then(function(sl){
+            if(!sl) return null;
+            if(sl.currentProgramSceneName===sn){ tell("\u201C"+sn+"\u201D is on stream, so it was left alone. Remove it in OBS if you want it gone."); return false; }
+            return obs("GetSceneItemList",{sceneName:sn}).then(function(il){
+              if(!il) return null;
+              if((il.sceneItems||[]).length){ tell("\u201C"+sn+"\u201D has sources in it now, so it was left alone. Remove it in OBS if you want it gone."); return false; }
+              return back("RemoveScene",{sceneName:sn});
+            });
+          });
+        });
         tell("Made the scene \u201C"+sn+"\u201D.");
         setRow("b_last","scene + "+sn);
         schedulePush();
@@ -778,13 +840,21 @@ function runBridge(){
       for(var ci=0;ci<want.length;ci++){ if(kinds.indexOf(want[ci])>-1){ kind=want[ci]; break; } }
       if(!kind){ tell("This OBS has no "+(p.what||"display")+" capture source."); return; }
       var cn=(p.name||"").trim()||((p.what==="window"?"Window":"Display")+" Capture");
-      obs("CreateInput",{sceneName:p.scene,inputName:cn,inputKind:kind,
-        inputSettings:{},sceneItemEnabled:true}).then(function(r){
+      /* Mac's screen capture is one source with a switch: 0 = display, 1 = window */
+      var cset=(kind==="screen_capture")?{type:p.what==="window"?1:0}:{};
+      obs("GetInputList",{}).then(function(r){
+        var used={}, base=cn, ck=2;
+        ((r&&r.inputs)||[]).forEach(function(i){ used[i.inputName]=1; });
+        while(used[cn]) cn=base+" "+(ck++);
+        return obs("CreateInput",{sceneName:p.scene,inputName:cn,inputKind:kind,
+          inputSettings:cset,sceneItemEnabled:false});      /* hidden: it could show anything */
+      }).then(function(r){
         if(!r){ tell("Create failed: "+(lastErr||"unknown")); return; }
-        pushUndo("add capture",function(){ obs("RemoveInput",{inputName:cn}).then(schedulePush); });
+        pushUndo("add capture",function(){ return back("RemoveSceneItem",{sceneName:p.scene,sceneItemId:r.sceneItemId}); });
         setRow("b_last","added "+cn);
+        tell("Added \u201C"+cn+"\u201D, hidden. Pick what it shows, then select it and press show.");
         schedulePush();
-        listTargets(cn,to);
+        listTargets(cn,to,p.what);
       });
       return;
     }
@@ -798,8 +868,8 @@ function runBridge(){
           if(!r){ tell("Couldn\u2019t set that: "+(lastErr||"unknown")); return; }
           if(prev!==undefined){
             pushUndo("capture target",function(){
-              var back={}; back[prop]=prev;
-              obs("SetInputSettings",{inputName:tn,inputSettings:back,overlay:true}).then(schedulePush);
+              var prevSet={}; prevSet[prop]=prev;
+              return back("SetInputSettings",{inputName:tn,inputSettings:prevSet,overlay:true});
             });
           }
           tell("Pointed "+tn+" at that.");
@@ -836,9 +906,9 @@ function runBridge(){
         obs("SetInputSettings",{inputName:un,inputSettings:upd,overlay:true}).then(function(r){
           if(!r){ fail("url failed: "+lastErr); return; }
           pushUndo("url",function(){
-            obs("SetInputSettings",{inputName:un,inputSettings:{url:wasUrl,width:wasW,height:wasH},overlay:true}).then(function(){
-              obs("PressInputPropertiesButton",{inputName:un,propertyName:"refreshnocache"});
-              schedulePush();
+            return back("SetInputSettings",{inputName:un,inputSettings:{url:wasUrl,width:wasW,height:wasH},overlay:true}).then(function(r){
+              if(r) obs("PressInputPropertiesButton",{inputName:un,propertyName:"refreshnocache"});
+              return r;
             });
           });
           obs("PressInputPropertiesButton",{inputName:un,propertyName:"refreshnocache"});
@@ -868,7 +938,7 @@ function runBridge(){
         obs("SetSceneItemIndex",{sceneName:sc,sceneItemId:iid,sceneItemIndex:target}).then(function(r){
           if(!r){ fail("order failed: "+lastErr); schedulePush(); return; }
           pushUndo("layer",function(){
-            obs("SetSceneItemIndex",{sceneName:sc,sceneItemId:iid,sceneItemIndex:was}).then(schedulePush);
+            return back("SetSceneItemIndex",{sceneName:sc,sceneItemId:iid,sceneItemIndex:was});
           });
           setRow("b_last","layer \u2192 "+target);
           schedulePush();
@@ -886,7 +956,7 @@ function runBridge(){
         }
         var newId=r.sceneItemId;
         pushUndo("copy",function(){
-          obs("RemoveSceneItem",{sceneName:dest,sceneItemId:newId}).then(schedulePush);
+          return back("RemoveSceneItem",{sceneName:dest,sceneItemId:newId});
         });
         setRow("b_last","copied "+srcName+" \u2192 "+dest);
         tell("Copied \u201C"+srcName+"\u201D into \u201C"+dest+"\u201D.");
@@ -915,7 +985,6 @@ function runBridge(){
         if(!si){ tell("Couldn\u2019t read "+p.name+"."); return; }
         if(/^BRIDGE$/i.test(p.name)||isBridgeUrl((si.inputSettings||{}).url)){ fail("That\u2019s the bridge \u2014 its settings have the OBS password in them, so they stay private."); return; }
         var kind=si.inputKind||"";
-        if(/[?&]pw=/.test((si.inputSettings||{}).url||"")){ send("said",{t:"That\u2019s the bridge \u2014 leave it alone."}); return; }
         obs("GetInputDefaultSettings",{inputKind:kind}).then(function(ds){
           reply("props",{name:p.name,kind:kind,
             settings:si.inputSettings||{},
@@ -933,9 +1002,9 @@ function runBridge(){
         obs("SetInputSettings",{inputName:pn,inputSettings:obj,overlay:true}).then(function(r){
           if(!r){ fail("Failed: "+lastErr); return; }
           pushUndo("properties "+pn,function(){
-            obs("SetInputSettings",{inputName:pn,inputSettings:was,overlay:false}).then(function(){
-              if(kind.indexOf("browser")===0) obs("PressInputPropertiesButton",{inputName:pn,propertyName:"refreshnocache"});
-              schedulePush();
+            return back("SetInputSettings",{inputName:pn,inputSettings:was,overlay:false}).then(function(r){
+              if(r&&kind.indexOf("browser")===0) obs("PressInputPropertiesButton",{inputName:pn,propertyName:"refreshnocache"});
+              return r;
             });
           });
           if(kind.indexOf("browser")===0){
@@ -985,12 +1054,13 @@ function runBridge(){
         inputSettings:settings,sceneItemEnabled:true}).then(function(r){
         if(!r){ fail("create failed: "+lastErr); return; }
         note("added "+nm);
-        pushUndo("add source",function(){ obs("RemoveInput",{inputName:nm}).then(schedulePush); });
+        /* this copy only: it may have been copied to other scenes since */
+        pushUndo("add source",function(){ return back("RemoveSceneItem",{sceneName:p.scene,sceneItemId:r.sceneItemId}); });
         schedulePush();
       });
       return;
     }
-    if(p.cmd==="del"){ removeItem(p.scene,p.id,fail,note); return; }
+    if(p.cmd==="del"){ removeItem(p.scene,p.id,p.name,fail,note); return; }
     if(p.cmd==="text"){
       if(!textKind){ fail("This OBS has no text source."); return; }
       var tn="PRC_DROP_"+Date.now();
@@ -1000,7 +1070,7 @@ function runBridge(){
         if(!r){ fail("text failed: "+lastErr); return; }
         obs("SetSceneItemTransform",{sceneName:p.scene,sceneItemId:r.sceneItemId,
           sceneItemTransform:{alignment:0,positionX:canvas.w/2,positionY:canvas.h/2}});
-        if(p.staged){ reply("made",{id:r.sceneItemId,name:tn,secs:p.secs||0}); }
+        if(p.staged){ reply("made",{scene:p.scene,id:r.sceneItemId,name:tn,secs:p.secs||0}); }
         else if(p.secs) armDrop(tn,p.secs);
         schedulePush();
       });
@@ -1017,7 +1087,7 @@ function runBridge(){
           sceneItemTransform:{alignment:0,positionX:canvas.w/2,positionY:canvas.h/2,
             boundsType:"OBS_BOUNDS_SCALE_INNER",boundsAlignment:0,
             boundsWidth:Math.round(canvas.w*0.6),boundsHeight:Math.round(canvas.h*0.6)}});
-        if(p.staged){ reply("made",{id:r.sceneItemId,name:mn,secs:p.secs||0}); }
+        if(p.staged){ reply("made",{scene:p.scene,id:r.sceneItemId,name:mn,secs:p.secs||0}); }
         else if(p.secs) armDrop(mn,p.secs);
         schedulePush();
       });
@@ -1026,19 +1096,24 @@ function runBridge(){
     if(p.cmd==="nuke"){
       obs("GetInputList",{}).then(function(r){
         ((r&&r.inputs)||[]).forEach(function(i){
-          if((i.inputName||"").indexOf("PRC_DROP_")===0) forgetDrop(i.inputName), obs("RemoveInput",{inputName:i.inputName});
+          if((i.inputName||"").indexOf("PRC_DROP_")===0) { forgetDrop(i.inputName); forgetUndo(i.inputName); obs("RemoveInput",{inputName:i.inputName}); }
         });
         setTimeout(schedulePush,400);
       });
       return;
     }
     if(p.cmd==="undo"){
+      if(!obsReady){ fail("OBS isn\u2019t connected, so nothing was undone. Try again when it\u2019s back."); return; }
       var u=undoStack.pop();
       if(!u){ note("nothing to undo"); sendUndo(); return; }
-      note("undid "+u.label);
-      u.fn();
+      u.fn().then(function(r){
+        if(r===null){
+          if(!obsReady) undoStack.push(u);        /* OBS went away halfway: keep the step */
+          fail("Couldn\u2019t undo the "+u.label+": "+lastErr);
+        }else if(r) note("undid "+u.label);
+        sendUndo();
+      });
       sendUndo();
-      setTimeout(schedulePush,300);
       return;
     }
     if(p.cmd==="scene"){
@@ -1047,7 +1122,7 @@ function runBridge(){
         obs("SetCurrentProgramScene",{sceneName:p.scene}).then(function(r){
           if(!r) fail("Couldn\u2019t switch scene: "+lastErr);
           else if(wasScene&&wasScene!==p.scene){
-            pushUndo("scene change",function(){ obs("SetCurrentProgramScene",{sceneName:wasScene}).then(schedulePush); });
+            pushUndo("scene change",function(){ return back("SetCurrentProgramScene",{sceneName:wasScene}); });
           }
           schedulePush();
         });
@@ -1062,7 +1137,7 @@ function runBridge(){
           obs("SetSceneItemEnabled",{sceneName:vsc,sceneItemId:vid,sceneItemEnabled:von}).then(function(r){
             if(!r) fail("Couldn\u2019t "+(von?"show ":"hide ")+it.name+": "+lastErr);
             else if(it.on!==von) pushUndo(von?"show":"hide",function(){
-              obs("SetSceneItemEnabled",{sceneName:vsc,sceneItemId:vid,sceneItemEnabled:!von}).then(schedulePush);
+              return back("SetSceneItemEnabled",{sceneName:vsc,sceneItemId:vid,sceneItemEnabled:!von});
             });
             schedulePush();
           });
@@ -1075,20 +1150,22 @@ function runBridge(){
       obs("GetSceneItemTransform",{sceneName:p.scene,sceneItemId:p.id}).then(function(r){
         var t=r&&r.sceneItemTransform;
         if(!t){ fail("Couldn\u2019t move that: "+(lastErr||"it isn\u2019t in the scene any more")); schedulePush(); return; }
-        if(![p.x,p.y,p.w,p.h].every(function(v){ return typeof v==="number"&&isFinite(v); })) return;
+        if(![p.x,p.y].every(function(v){ return typeof v==="number"&&isFinite(v); })) return;
+        /* a deck only sends a size when it changed the size */
+        var hasW=(typeof p.w==="number"&&isFinite(p.w)), hasH=(typeof p.h==="number"&&isFinite(p.h));
         /* work from the difference, so a plain move never touches size, flip or rotation */
-        var g=geom(t), w=Math.max(8,p.w), h=Math.max(8,p.h), nt={}, sized=false;
+        var g=geom(t), w=hasW?Math.max(8,p.w):0, h=hasH?Math.max(8,p.h):0, nt={}, sized=false;
         var dw=0, dh=0;
-        if(g.sizedX&&Math.abs(p.w-Math.round(g.w))>1){ dw=w-g.w; if(g.bounded) nt.boundsWidth=Math.round(w); else nt.scaleX=t.scaleX*(w/g.w); sized=true; }
-        if(g.sizedY&&Math.abs(p.h-Math.round(g.h))>1){ dh=h-g.h; if(g.bounded) nt.boundsHeight=Math.round(h); else nt.scaleY=t.scaleY*(h/g.h); sized=true; }
+        if(hasW&&g.sizedX&&Math.abs(p.w-Math.round(g.w))>1){ dw=w-g.w; if(g.bounded) nt.boundsWidth=Math.round(w); else nt.scaleX=t.scaleX*(w/g.w); sized=true; }
+        if(hasH&&g.sizedY&&Math.abs(p.h-Math.round(g.h))>1){ dh=h-g.h; if(g.bounded) nt.boundsHeight=Math.round(h); else nt.scaleY=t.scaleY*(h/g.h); sized=true; }
         nt.positionX=t.positionX+(p.x-Math.round(g.x))+g.kx*dw;
         nt.positionY=t.positionY+(p.y-Math.round(g.y))+g.ky*dh;
-        var bsc=p.scene, bid=p.id, back={}, k;
-        for(k in nt) back[k]=t[k];
+        var bsc=p.scene, bid=p.id, wasT={}, k;
+        for(k in nt) wasT[k]=t[k];
         obs("SetSceneItemTransform",{sceneName:bsc,sceneItemId:bid,sceneItemTransform:nt}).then(function(r2){
           if(!r2) fail("Couldn\u2019t move that: "+lastErr);
           else pushUndo(sized?"resize":"move",function(){
-            obs("SetSceneItemTransform",{sceneName:bsc,sceneItemId:bid,sceneItemTransform:back}).then(schedulePush);
+            return back("SetSceneItemTransform",{sceneName:bsc,sceneItemId:bid,sceneItemTransform:wasT});
           });
           schedulePush();
         });
@@ -1127,7 +1204,7 @@ function runBridge(){
         obs("SetSceneItemTransform",{sceneName:p.scene,sceneItemId:p.id,sceneItemTransform:nt}).then(function(r2){
           if(!r2) fail("Couldn\u2019t move that: "+lastErr);
           else pushUndo(p.cmd==="scale"?"resize":"move",function(){
-            obs("SetSceneItemTransform",{sceneName:psc,sceneItemId:pid,sceneItemTransform:prev}).then(schedulePush);
+            return back("SetSceneItemTransform",{sceneName:psc,sceneItemId:pid,sceneItemTransform:prev});
           });
           schedulePush();
         });
@@ -1136,9 +1213,10 @@ function runBridge(){
   }
 
   /* take a source off ONE scene, and remember enough to put it back as it was */
-  function removeItem(sc,id,fail,note){
+  function removeItem(sc,id,want,fail,note){
     itemInfo(sc,id).then(function(it){
       if(!it){ fail("That source isn\u2019t in the scene any more."); schedulePush(); return; }
+      if(want&&it.name!==want){ fail("\u201C"+want+"\u201D isn\u2019t in \u201C"+sc+"\u201D any more, so nothing was removed."); schedulePush(); return; }
       if(it.group){ fail(it.name+" is a group \u2014 remove it in OBS, because the deck can\u2019t undo that."); return; }
       var n=it.name, q={inputName:n}, s={};
       function get(type,data,key){ return obs(type,data).then(function(r){ s[key]=r; }); }
@@ -1157,25 +1235,27 @@ function runBridge(){
           obs("RemoveSceneItem",{sceneName:sc,sceneItemId:id}).then(function(r){
             if(!r){ fail("remove failed: "+lastErr); return; }
             note("removed "+n+" from "+sc);
-            pushUndo("delete",function(){ restoreItem(sc,n,it,s); });
+            pushUndo("delete",function(){ return restoreItem(sc,id,n,it,s); });
             schedulePush();
           });
         });
       });
     });
   }
-  function restoreItem(sc,n,it,s){
-    function lost(){ send("said",{t:"Couldn\u2019t put "+n+" back: "+lastErr}); schedulePush(); }
+  function restoreItem(sc,oldId,n,it,s){
+    function lost(){ schedulePush(); return null; }
     function place(id){
+      newIds[idKey(sc,idNow(sc,oldId))]=id;
       var o={sceneName:sc,sceneItemId:id}, t=s.tr&&s.tr.sceneItemTransform;
       function put(type,k,v){ var d={sceneName:sc,sceneItemId:id}; d[k]=v; return obs(type,d); }
-      (t?put("SetSceneItemTransform","sceneItemTransform",savedTransform(t)):Promise.resolve(o)).then(function(r){
+      return (t?put("SetSceneItemTransform","sceneItemTransform",savedTransform(t)):Promise.resolve(o)).then(function(r){
         if(!r) send("said",{t:n+" is back, but not in its old spot: "+lastErr});
         if(s.blend&&s.blend.sceneItemBlendMode) put("SetSceneItemBlendMode","sceneItemBlendMode",s.blend.sceneItemBlendMode);
         if(s.lock&&s.lock.sceneItemLocked) put("SetSceneItemLocked","sceneItemLocked",true);
-        put("SetSceneItemIndex","sceneItemIndex",it.index).then(function(){
+        return put("SetSceneItemIndex","sceneItemIndex",it.index).then(function(){
           /* shown last, so it never flashes up in the wrong place */
-          if(it.on) put("SetSceneItemEnabled","sceneItemEnabled",true).then(schedulePush); else schedulePush();
+          if(it.on) return put("SetSceneItemEnabled","sceneItemEnabled",true).then(function(){ schedulePush(); return true; });
+          schedulePush(); return true;
         });
       });
     }
@@ -1183,11 +1263,12 @@ function runBridge(){
     function again(){
       return obs("CreateSceneItem",{sceneName:sc,sourceName:n,sceneItemEnabled:false});
     }
-    obs("GetInputSettings",{inputName:n}).then(function(now){
-      if(now||!s.input){ again().then(function(r){ if(r) place(r.sceneItemId); else lost(); }); return; }
-      obs("CreateInput",{sceneName:sc,inputName:n,inputKind:s.input.inputKind,
+    return obs("GetInputSettings",{inputName:n}).then(function(now){
+      if(!obsReady) return lost();
+      if(now||!s.input) return again().then(function(r){ return r?place(r.sceneItemId):lost(); });
+      return obs("CreateInput",{sceneName:sc,inputName:n,inputKind:s.input.inputKind,
         inputSettings:s.input.inputSettings||{},sceneItemEnabled:false}).then(function(cr){
-        if(!cr){ lost(); return; }
+        if(!cr) return lost();
         if(s.vol&&typeof s.vol.inputVolumeDb==="number") obs("SetInputVolume",{inputName:n,inputVolumeDb:Math.max(-100,Math.min(26,s.vol.inputVolumeDb))});
         if(s.mute) obs("SetInputMute",{inputName:n,inputMuted:!!s.mute.inputMuted});
         if(s.mon&&s.mon.monitorType) obs("SetInputAudioMonitorType",{inputName:n,monitorType:s.mon.monitorType});
@@ -1204,9 +1285,9 @@ function runBridge(){
             return obs("SetSourceFilterIndex",{sourceName:n,filterName:f.filterName,filterIndex:f.filterIndex||0});
           });
         });
-        chain.then(function(){
+        return chain.then(function(){
           if(bad) send("said",{t:n+" is back, but "+bad+" of its filters couldn\u2019t be restored."});
-          place(cr.sceneItemId);
+          return place(cr.sceneItemId);
         });
       });
     });
@@ -1216,19 +1297,47 @@ function runBridge(){
     if(channel){ try{ SEAL.send(channel,event,payload); }catch(e){} }
   }
 
-  channel=sb.channel(CHANNEL,{config:{broadcast:{self:false},presence:{key:"bridge"}}});
-  SEAL.on(channel,"cmd",function(m){ handle(m.payload); });
-  channel.subscribe(function(st){
-    if(st==="SUBSCRIBED"){
-      clearTimeout(relTimer); relTimer=null;
-      channel.track({locked:SEAL.locked,role:"bridge",v:BUILD,at:Date.now()});
-      setRow("b_rel","connected","ok"); pushState();
+  /* The library rejoins by itself after a blip. If it hasn't in 8 seconds, throw the channel
+     away and open a new one, in place: the page keeps its timers, its undo list and its line
+     to OBS. A reload is the last resort, after 5 minutes, and only if the site answers. */
+  var relSeq=0, relDown=0;
+  function relayConnect(){
+    var my=++relSeq, ch=sb.channel(CHANNEL,{config:{broadcast:{self:false},presence:{key:"bridge"}}});
+    channel=ch;
+    SEAL.on(ch,"cmd",function(m){ if(my===relSeq) handle(m.payload); });
+    ch.subscribe(function(st){
+      if(my!==relSeq) return;                   /* an old channel talking */
+      if(st==="SUBSCRIBED"){
+        clearTimeout(relTimer); relTimer=null; relDown=0;
+        ch.track({locked:SEAL.locked,role:"bridge",v:BUILD,at:Date.now()});
+        setRow("b_rel","connected","ok"); pushState(); sendUndo();
+      }
+      if(st==="CHANNEL_ERROR"||st==="TIMED_OUT"||st==="CLOSED"){
+        setRow("b_rel","reconnecting","bad");
+        relDown=relDown||Date.now();
+        if(!relTimer) relTimer=setTimeout(relayRetry,8000);
+      }
+    });
+  }
+  function relayRetry(){
+    var old=channel, went=false;
+    relTimer=null; relSeq++; channel=null;
+    if(Date.now()-relDown>300000){ relDown=Date.now(); SEAL.reload("",1); }
+    function go(){
+      if(went) return; went=true;
+      try{ relayConnect(); }catch(e){ if(!relTimer) relTimer=setTimeout(relayRetry,8000); }
     }
-    if((st==="CHANNEL_ERROR"||st==="TIMED_OUT"||st==="CLOSED")&&!relTimer){
-      setRow("b_rel","reconnecting","bad");
-      relTimer=setTimeout(function(){ location.reload(); },4000);
-    }
+    try{ sb.removeChannel(old).then(go,go); }catch(e){}
+    setTimeout(go,2000);
+  }
+  /* a deck we can't understand (wrong clock or another key) gets one state back, so it
+     can see for itself what's wrong and say so */
+  var badAt=0;
+  SEAL.onBad(function(){
+    if(Date.now()-badAt<5000) return;
+    badAt=Date.now(); pushState();
   });
+  relayConnect();
   obsConnect();
   setInterval(applyWants,2000);               /* drops decks that went quiet */
   setInterval(function(){ if(obsReady&&deckHere) pushState(); },10000);
@@ -1244,6 +1353,8 @@ var ST=freshState();
 var V_PRESENCE=23;                /* bridges older than this don't say their version */
 var chanSeq=0, reTimer=null, tickTimer=null, wantAt=0, closing=Promise.resolve();
 var bridgeOld=false, lastFrameAt=0, viewAskAt=0, faderHeld=false, audioDirty=false;
+var stateAt=0, keyTryAt=0, mapAbort=null;
+var ptrAt=0, paintDue=false;      /* a button is held down: repainting now would eat the click */
 var delArm={id:null,scene:"",until:0};
 var selId=null, bridgeUp=false, dragging=false, eyeOn=false, eyeQ="sharp", lastFrame=null;
 try{ var _q=localStorage.getItem("obs_eyeq"); if(_q==="soft"||_q==="sharp"||_q==="hd") eyeQ=_q; }catch(e){}
@@ -1254,9 +1365,16 @@ function metersLive(){ return (Date.now()-lastMeter)<2500; }
 function hasPending(){ var k; for(k in pending) return true; for(k in pendNew) return true; return false; }
 /* item ids are only unique inside one scene, so staged moves only count on the scene they were made on */
 function stagedHere(){ return !pendScene||pendScene===ST.current; }
-function boxOf(it){ return (stagedHere()&&pending[it.id])||{x:it.x,y:it.y,w:it.w,h:it.h}; }
-function stage(id,b){
+function boxOf(it){
+  var b=stagedHere()&&pending[it.id];
+  if(!b) return {x:it.x,y:it.y,w:it.w,h:it.h};
+  return b.rs?b:{x:b.x,y:b.y,w:it.w,h:it.h};   /* only moved: keep showing its real size */
+}
+/* sized = this deck changed the size. Otherwise only the position is sent, so a nudge
+   can't undo a resize someone else made in the meantime */
+function stage(id,b,sized){
   if(!stagedHere()){ said("You have changes staged on \u201C"+pendScene+"\u201D. Commit or discard those first."); return false; }
+  b.rs=!!(sized||(pending[id]&&pending[id].rs));
   pendScene=ST.current; pending[id]=b; return true;
 }
 
@@ -1291,8 +1409,19 @@ function cmd(p){
   if(!channel||!deckLive){ return; }
   if(!SEAL.key()){ if(p.cmd!=="ping") said("Not sent \u2014 this deck hasn\u2019t got its key yet. Try again in a few seconds."); return; }
   if(!p.scene) p.scene=ST.current;
+  if(p.cmd!=="ping"&&silent()) said("The bridge isn\u2019t answering, so that may not have happened.");
   p.from=MYID;
   try{ SEAL.send(channel,"cmd",p); }catch(e){}
+}
+/* the bridge sends a state at least every 10s while a deck is open */
+function silent(){ return bridgeUp&&ST.ok&&Date.now()-stateAt>25000; }
+/* messages arrive but none can be used: which kind of wrong is it? */
+function trouble(){
+  var b=SEAL.bad, now=Date.now();
+  if(!bridgeUp||now-SEAL.okAt<12000) return "";
+  if(now-b.keyAt<30000&&b.keyAt>=b.oldAt) return "key";
+  if(now-b.oldAt<30000) return "clock";
+  return "";
 }
 /* tell the bridge what this deck needs. It forgets us after 16s of silence,
    so nothing gets stuck on, and everything comes back after a reconnect. */
@@ -1341,7 +1470,13 @@ function deckConnect(){
   }
   SEAL.watch(ch);
   on("state",function(m){
-    ST=cleanState(m.payload);
+    var was=ST.current;
+    ST=cleanState(m.payload); stateAt=Date.now();
+    if(ST.current!==was){                    /* ids repeat between scenes: let go of everything */
+      selId=null; dragSrc=null; delArm={id:null,scene:"",until:0};
+      if(mapAbort) mapAbort();
+      var ae=document.activeElement; if(ae&&ae.className==="ssel"&&el("strip")&&el("strip").contains(ae)) ae.blur();
+    }
     if(ST.ok&&pendScene===ST.current){       /* forget staged moves of things that are gone */
       var have={}, k; ST.items.forEach(function(it){ have[it.id]=1; });
       for(k in pending) if(!have[k]) delete pending[k];
@@ -1359,10 +1494,16 @@ function deckConnect(){
   on("made",function(m){
     var p=m.payload;
     if(p.to!==MYID||typeof p.id!=="number") return;   /* only the deck that made a drop stages it */
-    pendScene=pendScene||ST.current;
+    var where=str(p.scene)||ST.current;      /* the scene it really landed on, not the one showing now */
+    if(pendScene&&pendScene!==where){
+      cmd({cmd:"del",scene:where,id:p.id,name:str(p.name)});
+      said("The scene changed, so that drop was taken back. Send it again."); return;
+    }
+    pendScene=where;
     pendNew[p.id]={name:str(p.name),secs:num(p.secs)};
-    selId=p.id;
-    cmd({cmd:"ping"});
+    if(where===ST.current) selId=p.id;
+    else said("The scene changed. That drop is waiting, hidden, on \u201C"+where+"\u201D.");
+    paint(); cmd({cmd:"ping"});
   });
   function showFrame(img){
     if(!eyeOn||typeof img!=="string"||!/^data:image\/[a-z+]+;base64,/i.test(img)) return;
@@ -1442,6 +1583,7 @@ function deckConnect(){
     if(s==="SUBSCRIBED"){
       clearTimeout(reTimer); reTimer=null;   /* covers the library reconnecting by itself */
       ch.track({locked:false,role:"deck",v:BUILD,at:Date.now()});
+      stateAt=Date.now();
       sendWant(); cmd({cmd:"ping"}); paintStatus();
       return;
     }
@@ -1460,8 +1602,19 @@ function deckTick(){
     if(!SEAL.key()) SEAL.fetchKey(sb,PIN);   /* first try may have hit a network blip */
     sendWant();
   }
+  if(trouble()==="key"&&now-keyTryAt>15000){ /* the key may have been changed: get the new one */
+    keyTryAt=now;
+    SEAL.fetchKey(sb,PIN).then(function(k){ if(k) sendWant(); });
+  }
   if(audioOn&&lastMeter&&!metersLive()){ meters={}; showMeters(); }
-  paintStale();
+  if(!held()) letGoPaint();
+  paintStatus(); paintStale();
+}
+/* true while a mouse button or finger is down. Gives up after 3s in case the release is never seen */
+function held(){ return !!ptrAt&&Date.now()-ptrAt<3000; }
+function letGoPaint(){
+  if(paintDue) paint();
+  if(audioDirty&&!faderHeld) paintAudio();
 }
 function showMeters(){
   Array.prototype.forEach.call(document.querySelectorAll(".lvl i[data-n]"),function(bar){
@@ -1478,6 +1631,7 @@ function paintStale(){
   if(eyeOn){
     var ref=Math.max(lastFrameAt,viewAskAt), age=Math.round((Date.now()-ref)/1000);
     if(!bridgeUp||!ST.ok) t=bridgeUp?"OBS isn\u2019t connected":"the bridge is offline";
+    else if(silent()) t="the bridge isn\u2019t answering";
     else if(age>=10) t=lastFrame?("no new picture for "+age+"s"):"no picture has arrived yet";
   }
   mp.classList.toggle("stale",!!t);
@@ -1501,7 +1655,8 @@ function lockDeck(why){
   pending={}; pendNew={}; pendScene=""; selId=null; dragging=false; dragSrc=null;
   audioOn=false; audioRows=[]; meters={}; lastMeter=0; audioAnswered=false; faderHeld=false; audioDirty=false;
   eyeOn=false; lastFrame=null; lastFrameAt=0; viewAskAt=0;
-  urlTarget=""; tgtName=""; tgtProp=""; propTarget=""; propBase={}; propRaw=false;
+  urlTarget=""; tgtName=""; tgtProp=""; propTarget=""; propBase={}; propWas={}; propRaw=false;
+  ptrAt=0; paintDue=false; stateAt=0; keyTryAt=0; mapAbort=null;
   bridgeUp=false; bridgeOld=false; ST=freshState(); delArm={id:null,scene:"",until:0};
   var warn=document.getElementById("seal-warn"); if(warn) warn.parentNode.removeChild(warn);
   /* give the goodbye a moment to leave, then drop the channel and the key.
@@ -1519,28 +1674,35 @@ function lockDeck(why){
 
 function paintStatus(){
   var d=el("dot"), s=el("scene"); if(!d||!s)return;
-  var live=bridgeUp&&ST.ok;
+  var quiet=silent(), bad=trouble(), live=bridgeUp&&ST.ok&&!quiet&&!bad;
   d.className="dot "+(live?"live":"dead");
   if(live){ s.className="scene"; s.textContent=ST.current||"connected"; }
-  else{ s.className="scene bad"; s.textContent=!bridgeUp?"bridge offline":(bridgeOld?"bridge needs an update":"OBS not connected"); }
+  else{ s.className="scene bad"; s.textContent=!bridgeUp?"bridge offline":(bridgeOld?"bridge needs an update":
+    (bad==="clock"?"a clock is wrong":(bad==="key"?"key doesn\u2019t match":(quiet?"bridge not responding":"OBS not connected")))); }
 
   var w=el("stale");
   if(w){
-    var his=num(ST.build), silent=(bridgeUp&&bridgeOld);
-    var old=silent||(live && his < BUILD);
+    var his=num(ST.build), mute=(bridgeUp&&bridgeOld);
+    var old=mute||(live && his < BUILD);
     w.style.display=old?"inline-block":"none";
     if(old){
       w.style.cursor="pointer";
-      w.textContent=silent?"BRIDGE IS OUT OF DATE \u2014 click to update":("BRIDGE v"+his+" \u2260 v"+BUILD+" \u2014 click to update");
+      w.textContent=mute?"BRIDGE IS OUT OF DATE \u2014 click to update":("BRIDGE v"+his+" \u2260 v"+BUILD+" \u2014 click to update");
       w.title="His OBS is running an older bridge than this deck. Click to make it reload itself. "+
         "If this badge is still here after 15 seconds, open OBS on his computer, right-click the bridge "+
         "browser source and choose Refresh.";
       w.onclick=function(){
         /* a pre-encryption bridge can only read the old signed format */
-        if(silent) SEAL.sendOld(channel,"cmd",{cmd:"selfupdate"});
+        if(mute) SEAL.sendOld(channel,"cmd",{cmd:"selfupdate"});
         else cmd({cmd:"selfupdate"});
         said("Told the bridge to reload. If the badge is still there in 15 seconds, refresh the bridge source in his OBS.");
       };
+    }else if(bad){
+      var mins=Math.max(2,Math.round(Math.abs(SEAL.bad.drift)/60000));
+      w.style.display="inline-block"; w.style.cursor="default"; w.onclick=null; w.title="";
+      w.textContent=(bad==="clock")
+        ?"THIS COMPUTER\u2019S CLOCK AND THE OBS COMPUTER\u2019S ARE "+mins+" MIN APART \u2014 turn on automatic time on whichever is wrong"
+        :"THIS DECK\u2019S KEY DOESN\u2019T MATCH THE BRIDGE \u2014 the bridge link in OBS needs the current key";
     }
   }
 }
@@ -1744,6 +1906,18 @@ function wirePage(){
     sendWant(); paintStale();
   });
   function letGo(){ if(!faderHeld) return; faderHeld=false; setTimeout(function(){ if(audioDirty) paintAudio(); },0); }
+  /* hold repaints while a button is down; the click fires before the timer does */
+  window.addEventListener("pointerdown",function(e){
+    var t=(e.target&&e.target.tagName)||"";
+    if(e.button!==0||t==="SELECT"||t==="OPTION"||t==="INPUT"||t==="TEXTAREA") return;
+    ptrAt=Date.now();
+  },true);
+  window.addEventListener("click",function(){ ptrAt=0; },true);   /* the click got through: repaint freely */
+  function up(){ if(!ptrAt) return; setTimeout(function(){ ptrAt=0; if(deckLive) letGoPaint(); },0); }
+  window.addEventListener("pointerup",up);
+  window.addEventListener("pointercancel",up);
+  window.addEventListener("blur",up);
+  window.addEventListener("dragend",up);
   window.addEventListener("pointerup",letGo);
   window.addEventListener("pointercancel",letGo);
   window.addEventListener("blur",letGo);
@@ -1866,17 +2040,18 @@ function wireMap(){
     return {x:Math.round(x),y:Math.round(y),w:Math.round(w),h:Math.round(h)};
   }
   map.addEventListener("pointerdown",function(e){
+    if(e.button!==0||!e.isPrimary||drag) return;      /* a right-click never says when it ends */
     var t=e.target;
     var isHd=t.className&&(""+t.className).indexOf("hd")===0;
     var box=isHd?t.parentNode:(t.closest?t.closest(".mi"):null);
     if(!box||!box.getAttribute)return;
     var id=parseInt(box.getAttribute("data-id"),10);
     if(!isHd){
-      selId=id; paint();
+      selId=id; paint(true);
       box=map.querySelector('.mi[data-id="'+id+'"]');
       if(!box)return;
     }
-    drag={scene:ST.current,mode:isHd?"size":"move",corner:isHd?t.getAttribute("data-c"):null,
+    drag={mode:isHd?"size":"move",corner:isHd?t.getAttribute("data-c"):null,
           id:id,el:box,r:map.getBoundingClientRect(),ox:e.clientX,oy:e.clientY,
           x0:parseFloat(box.getAttribute("data-x"))||0,y0:parseFloat(box.getAttribute("data-y"))||0,
           w0:parseFloat(box.getAttribute("data-w"))||0,h0:parseFloat(box.getAttribute("data-h"))||0};
@@ -1918,7 +2093,6 @@ function wireMap(){
     if(!drag){ dragging=false; return; }
     var cw=ST.cw||1920, ch=ST.ch||1080;
     clearGuides();
-    if(drag.scene!==ST.current){ drag=null; dragging=false; paint(); said("The scene changed while you were dragging, so nothing was moved."); return; }
     if(drag.mode==="move"){
       var dx=(e.clientX-drag.ox)/drag.r.width*cw;
       var dy=(e.clientY-drag.oy)/drag.r.height*ch;
@@ -1928,18 +2102,23 @@ function wireMap(){
         stage(drag.id,{x:mb.x,y:mb.y,w:mb.w,h:mb.h});
       }
     }else if(drag.last){
-      stage(drag.id,{x:drag.last.x,y:drag.last.y,w:drag.last.w,h:drag.last.h});
+      stage(drag.id,{x:drag.last.x,y:drag.last.y,w:drag.last.w,h:drag.last.h},true);
     }
     drag=null; dragging=false;
     paint();
   }
+  mapAbort=function(){
+    if(!drag) return;
+    clearGuides(); drag=null; dragging=false;
+    said("The scene changed while you were dragging, so nothing was moved.");
+  };
   map.addEventListener("pointerup",endDrag);
   map.addEventListener("pointercancel",function(){ clearGuides(); drag=null; dragging=false; paint(); });
 }
-var propTarget="", propBase={}, propRaw=false;
+var propTarget="", propBase={}, propWas={}, propRaw=false;
 function pEsc(t){ return String(t==null?"":t).replace(/&/g,"&amp;").replace(/</g,"&lt;")
   .replace(/>/g,"&gt;").replace(/"/g,"&quot;").replace(/'/g,"&#39;"); }
-function pBig(k,v){ return (k==="css"||k==="text"||String(v).length>70); }
+function pBig(k,v){ return (k==="css"||k==="text"||String(v).length>70||/[\r\n]/.test(String(v))); }
 function openProps(d){
   var box=el("propbar"); if(!box)return;
   propTarget=str(d.name);
@@ -1948,6 +2127,8 @@ function openProps(d){
   var k, defs=d.defaults||{}, cur=d.settings||{};
   for(k in defs) propBase[k]=defs[k];
   for(k in cur) propBase[k]=cur[k];
+  propWas=JSON.parse(JSON.stringify(propBase));
+  if(el("propraw")) el("propraw").textContent="raw json";
   el("propwho").textContent=propTarget;
   el("propkind").textContent=str(d.kind);
   renderProps();
@@ -1972,7 +2153,7 @@ function renderProps(){
     }else if(t==="number"){
       html+='<input class="tin" type="number" step="any" id="'+id+'" data-k="'+pEsc(k)+'" data-t="n" value="'+pEsc(v)+'">';
     }else if(pBig(k,v)){
-      html+='<textarea class="tin" id="'+id+'" data-k="'+pEsc(k)+'" data-t="s" spellcheck="false">'+pEsc(v)+'</textarea>';
+      html+='<textarea class="tin" id="'+id+'" data-k="'+pEsc(k)+'" data-t="s" spellcheck="false">\n'+pEsc(v)+'</textarea>';
     }else{
       html+='<input class="tin" type="text" id="'+id+'" data-k="'+pEsc(k)+'" data-t="s" spellcheck="false" value="'+pEsc(v)+'">';
     }
@@ -1983,33 +2164,44 @@ function renderProps(){
     skipped+' setting'+(skipped===1?"":"s")+' only reachable in raw json</div>';
   wrap.innerHTML=html;
 }
+/* everything as it stands now: the fields on screen, laid over what the form can't show */
 function collectProps(){
+  var out;
   if(propRaw){
-    var rb=el("prawbox");
-    try{ return JSON.parse(rb.value); }catch(err){ said("That json isn\u2019t valid \u2014 fix it and apply again."); return null; }
+    try{ out=JSON.parse(el("prawbox").value); }catch(err){ out=null; }
+    if(!out||typeof out!=="object"||Array.isArray(out)){ said("That json isn\u2019t valid \u2014 fix it and apply again."); return null; }
+    return out;
   }
-  var out={}, wrap=el("propfields");
-  Array.prototype.forEach.call(wrap.querySelectorAll("[data-k]"),function(f){
-    var k=f.getAttribute("data-k"), t=f.getAttribute("data-t");
+  out=JSON.parse(JSON.stringify(propBase));
+  Array.prototype.forEach.call(el("propfields").querySelectorAll("[data-k]"),function(f){
+    var k=f.getAttribute("data-k"), t=f.getAttribute("data-t"), v=f.value;
     if(t==="b") out[k]=!!f.checked;
-    else if(t==="n"){ var n=parseFloat(f.value); if(!isNaN(n)) out[k]=n; }
-    else out[k]=f.value;
+    else if(t==="n"){ var n=parseFloat(v); if(!isNaN(n)) out[k]=n; }
+    else if(String(out[k]).replace(/\r\n?/g,"\n")!==v) out[k]=v;    /* the browser rewrites line endings: not an edit */
   });
+  return out;
+}
+/* only what was changed here, so newer changes made elsewhere survive */
+function changedProps(now){
+  var out={}, k;
+  for(k in now) if(JSON.stringify(now[k])!==JSON.stringify(propWas[k])) out[k]=now[k];
   return out;
 }
 function wireProps(){
   var c=el("propcancel"), sv=el("propsave"), rw=el("propraw");
   if(c) c.onclick=function(){ el("propbar").style.display="none"; propTarget=""; };
   if(rw) rw.onclick=function(){
-    if(!propRaw){ var cur=collectProps(); if(cur) propBase=cur; }
-    else { var j=collectProps(); if(!j) return; propBase=j; }
+    var cur=collectProps(); if(!cur) return;
+    propBase=cur;
     propRaw=!propRaw; renderProps();
     rw.textContent=propRaw?"fields":"raw json";
   };
   if(sv) sv.onclick=function(){
     if(!propTarget){ said("Nothing selected."); return; }
     var obj=collectProps(); if(!obj) return;
-    cmd({cmd:"setprops",name:propTarget,settings:obj});
+    obj=changedProps(obj);
+    if(Object.keys(obj).length) cmd({cmd:"setprops",name:propTarget,settings:obj});
+    else said("Nothing was changed.");
     el("propbar").style.display="none"; propTarget="";
   };
 }
@@ -2020,7 +2212,7 @@ function liveNums(x,y,w,h){
 function resizeBy(s,f){
   var b=boxOf(s);
   var nw=Math.max(8,Math.round(b.w*f)), nh=Math.max(8,Math.round(b.h*f));
-  stage(s.id,{x:Math.round(b.x+(b.w-nw)/2),y:Math.round(b.y+(b.h-nh)/2),w:nw,h:nh});
+  stage(s.id,{x:Math.round(b.x+(b.w-nw)/2),y:Math.round(b.y+(b.h-nh)/2),w:nw,h:nh},true);
   paint();
 }
 function paintCommit(){
@@ -2049,7 +2241,9 @@ function commitAll(){
   }
   for(id in pending){
     var b=pending[id];
-    cmd({cmd:"box",id:parseInt(id,10),x:b.x,y:b.y,w:b.w,h:b.h});
+    var bx={cmd:"box",id:parseInt(id,10),x:b.x,y:b.y};
+    if(b.rs){ bx.w=b.w; bx.h=b.h; }
+    cmd(bx);
   }
   for(id in pendNew){
     var n=pendNew[id];
@@ -2096,6 +2290,17 @@ function wireBuild(){
     cmd({cmd:"create",kind:bKind,name:nm,val:vl,w:bw,h:bh});
     el("b_name").value=""; el("b_val").value=""; bnote("Added");
   };
+  el("s_make").onclick=function(){
+    var sn=el("s_name").value.trim();
+    if(!sn){ bnote("Give the scene a name"); return; }
+    if(ST.scenes.indexOf(sn)>-1){ bnote("There\u2019s already a scene called that"); return; }
+    cmd({cmd:"newscene",name:sn}); el("s_name").value=""; bnote("Sent");
+  };
+  function capture(what){
+    cmd({cmd:"capture",what:what}); bnote("Added hidden \u2014 pick what it shows, then press show");
+  }
+  el("cap_disp").onclick=function(){ capture("display"); };
+  el("cap_win").onclick=function(){ capture("window"); };
 }
 function wireDrop(){
   var secs=6, sw=el("d_secs");
@@ -2129,9 +2334,12 @@ function wireDrop(){
 }
 
 /* ---------- paint ---------- */
-function paint(){
-  if(dragging||!deckLive) return;
+function paint(now){
+  if(!deckLive) return;
   paintStatus();
+  if(dragging) return;
+  if(now!==true&&held()){ paintDue=true; return; }
+  paintDue=false;
   paintCommit();
 
   var sc=el("scenes");
@@ -2294,8 +2502,9 @@ function paint(){
   if(st){
     var s=sel(), ae=document.activeElement;
     /* don't slam the "copy to" list shut while someone is choosing */
-    if(s&&ae&&ae.className==="ssel"&&st.contains(ae)&&st.getAttribute("data-id")===String(s.id)) return;
-    st.innerHTML=""; st.setAttribute("data-id",s?String(s.id):"");
+    var tag=s?ST.current+"|"+s.id:"";        /* same id on another scene is another source */
+    if(s&&ae&&ae.className==="ssel"&&st.contains(ae)&&st.getAttribute("data-id")===tag) return;
+    st.innerHTML=""; st.setAttribute("data-id",tag);
     if(!s){
       st.innerHTML='<span class="none">Nothing selected \u2014 click a box, or a name below</span>';
       return;
@@ -2385,7 +2594,7 @@ function paint(){
 function paintAudio(){
   var w=el("audiopanel");
   if(!w||!audioOn)return;
-  if(faderHeld){ audioDirty=true; return; }      /* someone is holding a fader: repaint when they let go */
+  if(faderHeld||held()){ audioDirty=true; return; }      /* someone is holding a fader: repaint when they let go */
   audioDirty=false;
   var af=document.activeElement, focusName=(af&&af.className==="fader")?af.getAttribute("data-f"):null;
   var chs0=el("chs"), sx=chs0?chs0.scrollLeft:0;
@@ -2416,11 +2625,12 @@ function paintAudio(){
       var sl=document.createElement("input");
       sl.type="range"; sl.className="fader"; sl.setAttribute("data-f",a.name);
       sl.onpointerdown=function(){ faderHeld=true; };
-      sl.min="-60"; sl.max="0"; sl.step="0.5";
-      sl.value=String(Math.max(-60,Math.min(0,a.db)));
+      sl.min="-60"; sl.step="0.5";
+      sl.max=String(a.db>0?Math.min(26,Math.ceil(a.db)):0);   /* boosted in OBS: show where it really is */
+      sl.value=String(Math.max(-60,a.db));
       var db=document.createElement("div"); db.className="db";
       function show(v){ db.textContent=(v<=-60?"-inf":(v>0?"+":"")+v.toFixed(1)); }
-      show(parseFloat(sl.value));
+      show(a.db);
       sl.oninput=function(){ show(parseFloat(sl.value)); };
       sl.onchange=function(){
         var v=parseFloat(sl.value); if(v<=-60) v=-100;      /* bottom of the fader is real silence */

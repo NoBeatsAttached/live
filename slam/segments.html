@@ -237,7 +237,7 @@ button:active{transform:translateY(1px)}
 </div>
 
 <script src="../vendor/supabase-2.120.0.js"></script>
-<script src="seal.js?v=2"></script>
+<script src="seal.js?v=3"></script>
 <script>
 (function(){
 "use strict";
@@ -370,7 +370,7 @@ function connect(){
   SEAL.on(channel,"fx",function(m){
     if(!IS_OVERLAY) return;
     var p=m.payload||{};
-    if(p.k==="reload"){ location.reload(); return; }
+    if(p.k==="reload"){ SEAL.reload("",3); return; }
     if(p.k==="strike"&&ST.mode==="bdm") flash("STRIKE",p.sub||"MUTE TALKED");
   });
   /* anyone asked for state: answer with ours. Receivers keep whichever has the higher rev,
@@ -388,7 +388,7 @@ function connect(){
     if(my!==gen) return;                       /* an old channel talking */
     if(status==="SUBSCRIBED"){
       clearTimeout(reT); reT=null;
-      channel.track({locked:SEAL.locked,role:IS_OVERLAY?"overlay":"deck",at:Date.now()});
+      channel.track({locked:SEAL.locked,role:IS_OVERLAY?"overlay":"deck",v:SEAL.V,at:Date.now()});
       try{ SEAL.send(channel,"req",{}); }catch(e){}   /* overlay AND decks pull the newest state */
       if(!IS_OVERLAY) paintStatus();
     }
@@ -471,8 +471,8 @@ function bootOverlay(){
 /* ---------------- DECK ---------------- */
 function paintStatus(){
   var led=$("led"), t=$("statTxt"); if(!led) return;
-  led.className="led"+(overlayUp?" on":"");
-  t.textContent=overlayUp?"OVERLAY LIVE":"OVERLAY OFF";
+  led.className="led"+(overlayUp&&!SEAL.oldOverlay?" on":"");
+  t.textContent=overlayUp?(SEAL.oldOverlay?"OVERLAY NEEDS A REFRESH":"OVERLAY LIVE"):"OVERLAY OFF";
 }
 function push(){
   ST.rev=(ST.rev||0)+1;
