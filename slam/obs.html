@@ -185,6 +185,10 @@ body.bridge{background:transparent}
 .gate h1{font-size:15px;font-weight:500;color:var(--dim);margin-bottom:22px;letter-spacing:.02em}
 .gate .tin{text-align:center;font-size:17px;letter-spacing:.24em}
 @media (prefers-reduced-motion:reduce){*{transition:none!important}}
+.pill.dragging{opacity:.4}
+.pill.dropl{box-shadow:-3px 0 0 0 var(--acc,#3A93D6)}
+.pill.dropr{box-shadow:3px 0 0 0 var(--acc,#3A93D6)}
+.pill[draggable=true]{cursor:grab}
 </style>
 </head>
 <body>
@@ -202,7 +206,8 @@ body.bridge{background:transparent}
 var SUPABASE_URL="__SB_STREAM_URL__";
 var SUPABASE_ANON_KEY="__SB_STREAM_KEY__";
 var CHANNEL="ch-obs-4bn7yq2";
-var BUILD=21;   /* bump when the bridge gains a command */
+var BUILD=22;
+var dragSrc=null;   /* bump when the bridge gains a command */
 var OBS_PORT=4455;
 var NUDGE=20;
 var SCALE_STEP=.06;
@@ -691,11 +696,12 @@ function runBridge(){
         list.forEach(function(it){ if(it.sceneItemId===p.id) cur=it.sceneItemIndex; });
         if(cur===null){ note("order: source not found"); return; }
         var target=cur;
-        if(p.dir==="front") target=maxIdx;
+        if(typeof p.to==="number"&&isFinite(p.to)) target=Math.max(0,Math.min(maxIdx,Math.round(p.to)));
+        else if(p.dir==="front") target=maxIdx;
         else if(p.dir==="back") target=0;
         else if(p.dir==="up") target=Math.min(maxIdx,cur+1);
         else if(p.dir==="down") target=Math.max(0,cur-1);
-        if(target===cur){ send("said",{t:"Already at the "+(p.dir==="up"||p.dir==="front"?"front":"back")+"."}); return; }
+        if(target===cur){ if(typeof p.to!=="number") send("said",{t:"Already at the "+(p.dir==="up"||p.dir==="front"?"front":"back")+"."}); return; }
         var was=cur, sc=p.scene, iid=p.id;
         obs("SetSceneItemIndex",{sceneName:sc,sceneItemId:iid,sceneItemIndex:target}).then(function(r){
           if(!r&&lastErr){ note("order failed: "+lastErr); return; }
@@ -1858,16 +1864,35 @@ function paint(){
     if(ST.items.length){
       var lbl=document.createElement("span");
       lbl.style.cssText="font-size:11px;color:var(--dimmer);align-self:center;margin-right:4px";
-      lbl.textContent="front \u2192 back:";
+      lbl.textContent="front \u2192 back (drag to reorder):";
       sr.appendChild(lbl);
     }
-    var found=false;
-    ST.items.forEach(function(it){
+    var found=false, n=ST.items.length;
+    ST.items.forEach(function(it,pos){
       if(it.id===selId) found=true;
       var b=document.createElement("button");
       b.className="pill"+(it.id===selId?" sel":"")+(it.on?"":" hidden");
       b.textContent=it.name;
       b.onclick=function(){ selId=(selId===it.id?null:it.id); paint(); };
+      /* drag a pill onto another to put it in that spot (left = front) */
+      b.draggable=true;
+      b.addEventListener("dragstart",function(e){ dragSrc=it.id; b.classList.add("dragging"); try{ e.dataTransfer.effectAllowed="move"; e.dataTransfer.setData("text/plain",String(it.id)); }catch(x){} });
+      b.addEventListener("dragend",function(){ dragSrc=null; b.classList.remove("dragging"); [].forEach.call(sr.querySelectorAll(".dropl,.dropr"),function(x){ x.classList.remove("dropl","dropr"); }); });
+      b.addEventListener("dragover",function(e){ if(dragSrc==null||dragSrc===it.id) return; e.preventDefault();
+        var r=b.getBoundingClientRect(), left=(e.clientX<r.left+r.width/2);
+        b.classList.toggle("dropl",left); b.classList.toggle("dropr",!left); });
+      b.addEventListener("dragleave",function(){ b.classList.remove("dropl","dropr"); });
+      b.addEventListener("drop",function(e){
+        e.preventDefault(); b.classList.remove("dropl","dropr");
+        if(dragSrc==null||dragSrc===it.id) return;
+        var from=-1; ST.items.forEach(function(x,k){ if(x.id===dragSrc) from=k; });
+        if(from<0) return;
+        var r=b.getBoundingClientRect(), left=(e.clientX<r.left+r.width/2);
+        var to=left?pos:pos+1; if(from<to) to--;          /* new spot in the front-to-back list */
+        if(to===from) return;
+        var moved=ST.items.splice(from,1)[0]; ST.items.splice(to,0,moved); paint();   /* show it right away */
+        cmd({cmd:"order",id:moved.id,to:n-1-to});
+      });
       sr.appendChild(b);
     });
     if(!found) selId=null;
