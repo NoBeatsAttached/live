@@ -915,6 +915,7 @@ function runBridge(){
         if(!si){ tell("Couldn\u2019t read "+p.name+"."); return; }
         if(/^BRIDGE$/i.test(p.name)||isBridgeUrl((si.inputSettings||{}).url)){ fail("That\u2019s the bridge \u2014 its settings have the OBS password in them, so they stay private."); return; }
         var kind=si.inputKind||"";
+        if(/[?&]pw=/.test((si.inputSettings||{}).url||"")){ send("said",{t:"That\u2019s the bridge \u2014 leave it alone."}); return; }
         obs("GetInputDefaultSettings",{inputKind:kind}).then(function(ds){
           reply("props",{name:p.name,kind:kind,
             settings:si.inputSettings||{},
@@ -1875,7 +1876,7 @@ function wireMap(){
       box=map.querySelector('.mi[data-id="'+id+'"]');
       if(!box)return;
     }
-    drag={mode:isHd?"size":"move",corner:isHd?t.getAttribute("data-c"):null,
+    drag={scene:ST.current,mode:isHd?"size":"move",corner:isHd?t.getAttribute("data-c"):null,
           id:id,el:box,r:map.getBoundingClientRect(),ox:e.clientX,oy:e.clientY,
           x0:parseFloat(box.getAttribute("data-x"))||0,y0:parseFloat(box.getAttribute("data-y"))||0,
           w0:parseFloat(box.getAttribute("data-w"))||0,h0:parseFloat(box.getAttribute("data-h"))||0};
@@ -1917,6 +1918,7 @@ function wireMap(){
     if(!drag){ dragging=false; return; }
     var cw=ST.cw||1920, ch=ST.ch||1080;
     clearGuides();
+    if(drag.scene!==ST.current){ drag=null; dragging=false; paint(); said("The scene changed while you were dragging, so nothing was moved."); return; }
     if(drag.mode==="move"){
       var dx=(e.clientX-drag.ox)/drag.r.width*cw;
       var dy=(e.clientY-drag.oy)/drag.r.height*ch;
